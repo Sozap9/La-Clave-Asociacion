@@ -5,9 +5,10 @@ import { isValidSpanishDocument } from '../utils/validators.js';
 // Registro básico
 export const registerBasicValidator = [
   body('email')
+    .trim()
     .notEmpty().withMessage('El email es obligatorio')
     .isEmail().withMessage('El email no es válido')
-    .normalizeEmail()
+    .toLowerCase()
     .isLength({ max: 100 }).withMessage('El email no puede superar 100 caracteres'),
 
   body('password')
@@ -90,9 +91,10 @@ export const registerSocioValidator = [
 // Las fotos del DNI las valida multer
 export const solicitudSocioValidator = [
   body('email')
+    .trim()
     .notEmpty().withMessage('El email es obligatorio')
     .isEmail().withMessage('El email no es válido')
-    .normalizeEmail()
+    .toLowerCase()
     .isLength({ max: 100 }).withMessage('El email no puede superar 100 caracteres'),
 
   body('password')
@@ -167,9 +169,10 @@ export const solicitudSocioValidator = [
 // Login
 export const loginValidator = [
   body('email')
+    .trim()
     .notEmpty().withMessage('El email es obligatorio')
     .isEmail().withMessage('El email no es válido')
-    .normalizeEmail(),
+    .toLowerCase(),
 
   body('password')
     .notEmpty().withMessage('La contraseña es obligatoria')

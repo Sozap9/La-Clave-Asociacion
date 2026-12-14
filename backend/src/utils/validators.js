@@ -4,6 +4,36 @@ export const isValidEmail = (email) => {
     return emailRegex.test(email);
 };
 
+// Email tal como se guarda: sin espacios y en minúsculas, con sus puntos
+export const normalizarEmail = (email) =>
+    typeof email === 'string' ? email.trim().toLowerCase() : '';
+
+const DOMINIOS_GMAIL = ['gmail.com', 'googlemail.com'];
+
+// Dominios que entregan en el mismo buzón
+export const dominiosEquivalentes = (email) => {
+    const dominio = normalizarEmail(email).split('@').pop();
+    return DOMINIOS_GMAIL.includes(dominio) ? DOMINIOS_GMAIL : [dominio];
+};
+
+// Clave del buzón: sin lo que va tras "+" y, en Gmail, sin puntos.
+// Las cuentas antiguas se guardaron así, y Gmail entrega igual con o sin ellos.
+export const claveEmail = (email) => {
+    const normalizado = normalizarEmail(email);
+    const arroba = normalizado.lastIndexOf('@');
+    if (arroba < 1) return normalizado;
+
+    let local = normalizado.slice(0, arroba).split('+')[0];
+    let dominio = normalizado.slice(arroba + 1);
+
+    if (DOMINIOS_GMAIL.includes(dominio)) {
+        local = local.replace(/\./g, '');
+        dominio = 'gmail.com';
+    }
+
+    return `${local}@${dominio}`;
+};
+
 // DNI con letra de control
 export const isValidDNI = (dni) => {
     const dniRegex = /^[0-9]{8}[A-Z]$/;
@@ -116,6 +146,9 @@ export const isValidFileSize = (size, maxSize = 5242880) => {
 
 export default {
     isValidEmail,
+    normalizarEmail,
+    dominiosEquivalentes,
+    claveEmail,
     isValidDNI,
     isValidNIE,
     isValidSpanishDocument,

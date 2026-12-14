@@ -1,22 +1,62 @@
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 
+const limite = (windowMs, max, message) => rateLimit({
+  windowMs,
+  max,
+  message: { success: false, message },
+  standardHeaders: true,
+  legacyHeaders: false
+});
 
-// Login, registro y cambio de contraseña
-export const authLimiter = rateLimit({
+// Con sesión cuenta por usuario; sin sesión, por IP
+const porUsuarioOIp = (req) =>
+  req.user?.id ? `user-${req.user.id}` : ipKeyGenerator(req.ip);
+
+// Login: solo cuentan los intentos fallidos
+export const loginLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
   max: 10,
+  skipSuccessfulRequests: true,
   message: {
     success: false,
-    message: 'Demasiados intentos de autenticación. inténtalo más tarde.'
+    message: 'Demasiados intentos de inicio de sesión. Inténtalo de nuevo en unos minutos.'
   },
   standardHeaders: true,
   legacyHeaders: false
 });
 
-// API general
+// Solicitud de socio y registros
+export const registroLimiter = limite(
+  60 * 60 * 1000,
+  10,
+  'Demasiadas solicitudes desde esta conexión. Inténtalo más tarde.'
+);
+
+// Recuperar contraseña y confirmar cambio de email (enlaces del correo)
+export const recuperacionLimiter = limite(
+  15 * 60 * 1000,
+  10,
+  'Demasiados intentos. Inténtalo de nuevo en unos minutos.'
+);
+
+// Cambio de contraseña y de email con sesión
+export const cuentaLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  keyGenerator: porUsuarioOIp,
+  message: {
+    success: false,
+    message: 'Demasiados intentos. Inténtalo de nuevo en unos minutos.'
+  },
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
+// API general. Las rutas del admin tienen su propio límite (adminLimiter)
 export const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 200,
+  max: 300,
+  skip: (req) => req.originalUrl.startsWith('/api/admin'),
   message: {
     success: false,
     message: 'Demasiadas peticiones. Por favor, inténtalo más tarde.'
@@ -25,45 +65,41 @@ export const apiLimiter = rateLimit({
   legacyHeaders: false
 });
 
+// Panel del admin, incluido el escaneo de entradas en la puerta
+export const adminLimiter = limite(
+  15 * 60 * 1000,
+  3000,
+  'Demasiadas peticiones. Por favor, inténtalo más tarde.'
+);
+
 // Operaciones sensibles de usuarios
-export const strictLimiter = rateLimit({
-  windowMs: 30 * 60 * 1000,
-  max: 3,
-  message: {
-    success: false,
-    message: 'Has excedido el límite de intentos. Por favor, inténtalo más tarde.'
-  },
-  standardHeaders: true,
-  legacyHeaders: false
-});
+export const strictLimiter = limite(
+  30 * 60 * 1000,
+  3,
+  'Has excedido el límite de intentos. Por favor, inténtalo más tarde.'
+);
 
 // Subidas de archivos
-export const uploadLimiter = rateLimit({
-  windowMs: 30 * 60 * 1000,
-  max: 10,
-  message: {
-    success: false,
-    message: 'Has excedido el límite de subidas. Por favor, inténtalo más tarde.'
-  },
-  standardHeaders: true,
-  legacyHeaders: false
-});
+export const uploadLimiter = limite(
+  30 * 60 * 1000,
+  10,
+  'Has excedido el límite de subidas. Por favor, inténtalo más tarde.'
+);
 
 // Borrados y cancelaciones del admin
-export const adminStrictLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  max: 1000,
-  message: {
-    success: false,
-    message: 'Has excedido el límite de operaciones administrativas. Por favor, inténtalo más tarde.'
-  },
-  standardHeaders: true,
-  legacyHeaders: false
-});
+export const adminStrictLimiter = limite(
+  60 * 60 * 1000,
+  1000,
+  'Has excedido el límite de operaciones administrativas. Por favor, inténtalo más tarde.'
+);
 
 export default {
-  authLimiter,
+  loginLimiter,
+  registroLimiter,
+  recuperacionLimiter,
+  cuentaLimiter,
   apiLimiter,
+  adminLimiter,
   strictLimiter,
   uploadLimiter,
   adminStrictLimiter

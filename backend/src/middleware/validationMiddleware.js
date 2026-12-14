@@ -5,11 +5,15 @@ export const handleValidationErrors = (req, res, next) => {
   const errors = validationResult(req);
   
   if (!errors.isEmpty()) {
-    const formattedErrors = errors.array().map(error => ({
-      field: error.path || error.param,
-      message: error.msg,
-      value: error.value
-    }));
+    // Las contraseñas no vuelven en la respuesta
+    const formattedErrors = errors.array().map(error => {
+      const field = error.path || error.param;
+      return {
+        field,
+        message: error.msg,
+        ...(!/password/i.test(field || '') && { value: error.value })
+      };
+    });
 
     return res.status(400).json({
       success: false,

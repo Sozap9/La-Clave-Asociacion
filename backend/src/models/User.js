@@ -1,19 +1,53 @@
 import { query } from "../config/database.js";
 import bcrypt from "bcryptjs";
 import logger from '../config/logger.js';
+import {
+  normalizarEmail,
+  dominiosEquivalentes,
+  claveEmail,
+} from "../utils/validators.js";
 
 // Tabla users
 class User {
-  // Buscar usuario por email
+  // IDs de las cuentas con el mismo buzón que el email: coincidencia exacta o
+  // la misma clave (Gmail con o sin puntos, sin "+etiqueta")
+  static async findIdsByEmailEquivalente(email) {
+    const normalizado = normalizarEmail(email);
+    if (!normalizado) return [];
+
+    const exactos = await query(
+      "SELECT id FROM users WHERE LOWER(email) = ?",
+      [normalizado],
+    );
+    if (exactos.length > 0) return exactos.map((row) => row.id);
+
+    const dominios = dominiosEquivalentes(normalizado);
+    const candidatos = await query(
+      `SELECT id, email FROM users
+       WHERE LOWER(SUBSTRING_INDEX(email, '@', -1)) IN (${dominios.map(() => "?").join(", ")})`,
+      dominios,
+    );
+    const clave = claveEmail(normalizado);
+    return candidatos
+      .filter((row) => claveEmail(row.email) === clave)
+      .map((row) => row.id);
+  }
+
+  // Buscar usuario por email (si hay varias cuentas equivalentes, ninguna)
   static async findByEmail(email) {
     try {
-      const sql = "SELECT * FROM users WHERE email = ? LIMIT 1";
-      const results = await query(sql, [email]);
-      return results.length > 0 ? results[0] : null;
+      const ids = await this.findIdsByEmailEquivalente(email);
+      return ids.length === 1 ? await this.findById(ids[0]) : null;
     } catch (error) {
       logger.error("Error en findByEmail:", error);
       throw error;
     }
+  }
+
+  // ¿Otra cuenta usa ya ese buzón?
+  static async emailEnUsoPorOtro(email, userId) {
+    const ids = await this.findIdsByEmailEquivalente(email);
+    return ids.some((id) => id !== Number(userId));
   }
 
   // Buscar usuario por ID
@@ -213,9 +247,8 @@ class User {
   // ¿Existe el email?
   static async emailExists(email) {
     try {
-      const sql = "SELECT id FROM users WHERE email = ? LIMIT 1";
-      const results = await query(sql, [email]);
-      return results.length > 0;
+      const ids = await this.findIdsByEmailEquivalente(email);
+      return ids.length > 0;
     } catch (error) {
       logger.error("Error en emailExists:", error);
       throw error;

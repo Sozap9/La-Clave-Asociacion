@@ -9,7 +9,7 @@ import { solicitarCambioEmail } from '../controllers/emailCambioController.js';
 // Comprueba en la base que la cuenta sigue activa (no solo el token)
 import { authenticate } from '../middleware/authMiddleware.js';
 import { uploadProfileImages } from '../config/multer.js';
-import { authLimiter } from '../middleware/rateLimiter.js';
+import { cuentaLimiter } from '../middleware/rateLimiter.js';
 import { changePasswordValidator } from '../validators/authValidator.js';
 import { handleValidationErrors } from '../middleware/validationMiddleware.js';
 
@@ -37,11 +37,11 @@ const profileUpload = (req, res, next) => {
 router.put('/profile', profileUpload, updateUserProfile);
 
 // Con contraseña y límite de intentos, como el login
-router.put('/profile/email', authLimiter, solicitarCambioEmail);
+router.put('/profile/email', cuentaLimiter, solicitarCambioEmail);
 
 router.put(
   '/change-password',
-  authLimiter,
+  cuentaLimiter,
   changePasswordValidator,
   handleValidationErrors,
   changePassword

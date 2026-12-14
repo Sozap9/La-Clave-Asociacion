@@ -4,7 +4,7 @@ import cors from "cors";
 import compression from "compression";
 import path from "path";
 import { fileURLToPath } from "url";
-import { apiLimiter } from "./middleware/rateLimiter.js";
+import { apiLimiter, adminLimiter } from "./middleware/rateLimiter.js";
 import logger from "./config/logger.js";
 import httpLogger from "./middleware/httpLogger.js";
 import { CARPETAS_PRIVADAS } from "./utils/documentos.js";
@@ -97,8 +97,9 @@ if (process.env.NODE_ENV === 'development') {
   });
 }
 
-// Límite de peticiones
+// Límite de peticiones: uno general y otro más amplio para el panel del admin
 app.use('/api/', apiLimiter);
+app.use('/api/admin', adminLimiter);
 
 // Rutas que van antes de los body parsers
 import publicEventRoutes from "./routes/publicEventRoutes.js";

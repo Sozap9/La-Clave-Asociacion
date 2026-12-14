@@ -21,7 +21,7 @@ router.post(
       .trim()
       .notEmpty().withMessage('El email es obligatorio')
       .isEmail().withMessage('Email no válido')
-      .normalizeEmail(),
+      .toLowerCase(),
 
     body('asunto')
       .trim()

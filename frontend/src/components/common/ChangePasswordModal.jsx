@@ -2,16 +2,27 @@ import { useState } from 'react';
 import { X, Lock, Check } from 'lucide-react';
 import api from '../../api/axios';
 
+const FORM_VACIO = {
+  currentPassword: '',
+  newPassword: '',
+  confirmPassword: ''
+};
+
 const ChangePasswordModal = ({ isOpen, onClose }) => {
-  const [formData, setFormData] = useState({
-    currentPassword: '',
-    newPassword: '',
-    confirmPassword: ''
-  });
-  
+  const [formData, setFormData] = useState(FORM_VACIO);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+
+  // El modal sigue montado al cerrarse: se limpia para la próxima vez
+  const handleClose = () => {
+    setFormData(FORM_VACIO);
+    setError('');
+    setSuccess('');
+    setLoading(false);
+    onClose();
+  };
 
   const handleChange = (e) => {
     setFormData({
@@ -61,22 +72,16 @@ const ChangePasswordModal = ({ isOpen, onClose }) => {
       });
 
       if (response.data.success) {
-        setSuccess('✓ Contraseña actualizada correctamente');
-        
-        setFormData({
-          currentPassword: '',
-          newPassword: '',
-          confirmPassword: ''
-        });
-        
-        setTimeout(() => {
-          setSuccess('');
-          onClose();
-        }, 2000);
+        setSuccess('Contraseña actualizada correctamente');
+        setFormData(FORM_VACIO);
+        setTimeout(handleClose, 2000);
+      } else {
+        setError(response.data.message || 'Error al cambiar contraseña');
       }
     } catch (err) {
       const data = err.response?.data;
       setError(data?.errors?.[0]?.message || data?.message || 'Error al cambiar contraseña');
+    } finally {
       setLoading(false);
     }
   };
@@ -87,7 +92,7 @@ const ChangePasswordModal = ({ isOpen, onClose }) => {
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div 
         className="absolute inset-0 bg-black/80 backdrop-blur-sm"
-        onClick={onClose}
+        onClick={handleClose}
       />
 
       <div className="relative bg-[#0a0a0a]/95 backdrop-blur-md rounded-2xl border border-primary-500/20 w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl">
@@ -95,7 +100,7 @@ const ChangePasswordModal = ({ isOpen, onClose }) => {
         <div className="sticky top-0 bg-[#0a0a0a]/95 backdrop-blur-md border-b border-primary-500/20 p-4 sm:p-6 flex items-center justify-between z-10">
           <h2 className="text-2xl font-bold text-white">Cambiar Contraseña</h2>
           <button
-            onClick={onClose}
+            onClick={handleClose}
             className="w-10 h-10 rounded-lg hover:bg-[#1a1a1a]/50 flex items-center justify-center transition-colors"
             type="button"
           >
@@ -182,7 +187,7 @@ const ChangePasswordModal = ({ isOpen, onClose }) => {
           <div className="flex gap-3 pt-4">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               className="w-full sm:flex-1 px-6 py-3 bg-[#1a1a1a] hover:bg-[#262626] text-white rounded-lg font-medium transition-colors"
             >
               Cancelar

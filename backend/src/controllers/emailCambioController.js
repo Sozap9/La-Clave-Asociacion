@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { pool } from '../config/database.js';
 import logger from '../config/logger.js';
+import User from '../models/User.js';
 import { registrarActividad, getIpFromRequest } from '../utils/activityLogger.js';
 import {
   enviarConfirmacionNuevoEmail,
@@ -55,11 +56,7 @@ export const solicitarCambioEmail = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Ese ya es tu email actual' });
     }
 
-    const [enUso] = await pool.execute(
-      'SELECT id FROM users WHERE LOWER(email) = ? AND id != ?',
-      [nuevoEmail, userId],
-    );
-    if (enUso.length > 0) {
+    if (await User.emailEnUsoPorOtro(nuevoEmail, userId)) {
       return res.status(409).json({ success: false, message: 'Ese email ya está en uso' });
     }
 
@@ -131,11 +128,7 @@ export const confirmarCambioEmail = async (req, res) => {
     }
 
     // Puede que otra cuenta haya cogido ese email mientras tanto
-    const [enUso] = await pool.execute(
-      'SELECT id FROM users WHERE LOWER(email) = ? AND id != ?',
-      [user.email_pendiente, user.id],
-    );
-    if (enUso.length > 0) {
+    if (await User.emailEnUsoPorOtro(user.email_pendiente, user.id)) {
       await pool.execute(
         `UPDATE users SET email_pendiente = NULL, email_cambio_token = NULL, email_cambio_expira = NULL WHERE id = ?`,
         [user.id],

@@ -1218,8 +1218,9 @@ export const actualizarDatosSocio = async (req, res) => {
         return error400("El email no es válido");
       }
       if (valor !== actual.email.toLowerCase()) {
-        const [repetido] = await query(`SELECT id FROM users WHERE LOWER(email) = ? AND id != ?`, [valor, actual.id]);
-        if (repetido) return error400("Ese email ya lo tiene otra cuenta");
+        if (await User.emailEnUsoPorOtro(valor, actual.id)) {
+          return error400("Ese email ya lo tiene otra cuenta");
+        }
         cambios.email = valor;
         etiquetas.push("email");
       }

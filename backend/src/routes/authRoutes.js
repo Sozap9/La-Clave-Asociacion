@@ -14,7 +14,12 @@ import {
 import { confirmarCambioEmail } from '../controllers/emailCambioController.js';
 import { authenticate } from '../middleware/authMiddleware.js';
 import { validateAdminSecret } from '../middleware/adminSecretMiddleware.js';
-import { authLimiter } from '../middleware/rateLimiter.js';
+import {
+  loginLimiter,
+  registroLimiter,
+  recuperacionLimiter,
+  strictLimiter
+} from '../middleware/rateLimiter.js';
 import {
   registerBasicValidator,
   registerSocioValidator,
@@ -31,14 +36,14 @@ const router = express.Router();
 
 router.post(
   '/register/admin',
-  authLimiter,
+  strictLimiter,
   validateAdminSecret,
   registerAdmin
 );
 
 router.post(
   '/register/basic',
-  authLimiter,
+  registroLimiter,
   registerBasicValidator,
   handleValidationErrors,
   registerBasic
@@ -46,7 +51,7 @@ router.post(
 
 router.post(
   '/register/socio',
-  authLimiter,
+  registroLimiter,
   registerSocioValidator,
   handleValidationErrors,
   registerSocio
@@ -55,7 +60,7 @@ router.post(
 // FormData: campos de texto + dni_front (imagen) + dni_back (imagen)
 router.post(
   '/solicitud-socio',
-  authLimiter,
+  registroLimiter,
   // Multer antes del validador: hasta entonces req.body no tiene los campos
   uploadSolicitudDNI.fields([
     { name: 'dni_front', maxCount: 1 },
@@ -68,7 +73,7 @@ router.post(
 
 router.post(
   '/login',
-  authLimiter,
+  loginLimiter,
   loginValidator,
   handleValidationErrors,
   login
@@ -82,11 +87,12 @@ router.get('/check-email/:email', checkEmail);
 
 router.post(
   '/forgot-password',
-  authLimiter,
+  recuperacionLimiter,
   [
     body('email')
+      .trim()
       .isEmail().withMessage('Email inválido')
-      .normalizeEmail()
+      .toLowerCase()
   ],
   handleValidationErrors,
   forgotPassword
@@ -94,7 +100,7 @@ router.post(
 
 router.post(
   '/reset-password',
-  authLimiter,
+  recuperacionLimiter,
   [
     body('token')
       .notEmpty().withMessage('Token es requerido'),
@@ -108,7 +114,7 @@ router.post(
 );
 
 // Enlace del correo para confirmar un cambio de email (sin sesión)
-router.post('/confirmar-email', authLimiter, confirmarCambioEmail);
+router.post('/confirmar-email', recuperacionLimiter, confirmarCambioEmail);
 
 // Con sesión
 
