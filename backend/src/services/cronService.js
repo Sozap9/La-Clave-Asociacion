@@ -7,11 +7,13 @@ import User from '../models/User.js';
 import EmailService from './emailService.js';
 import { query } from '../config/database.js';
 import { procesarListaEspera } from './listaEsperaService.js';
+import { limpiarDocumentosHuerfanos } from '../utils/documentos.js';
 
 /**
  * Tareas programadas (hora de Madrid): recordatorios del día (9:00), agenda
  * mensual (día 1, 8:00), morosidad (0:00), tokens caducados (3:00),
- * reservas sin pagar (cada 15 min) y lista de espera (cada 5 min).
+ * reservas sin pagar (cada 15 min), lista de espera (cada 5 min) y fotos de
+ * DNI sin usar (lunes, 4:00).
  */
 class CronService {
   
@@ -25,6 +27,7 @@ class CronService {
     this.scheduleTokenCleanup();
     this.scheduleExpiredBookingsCleanup();
     this.scheduleListaEspera();
+    this.scheduleDocumentosHuerfanos();
     
     logger.info('Tareas programadas iniciadas correctamente');
   }
@@ -295,6 +298,21 @@ class CronService {
     });
 
     logger.info('Tarea programada: Lista de espera (cada 5 min)');
+  }
+
+  // Los lunes a las 4:00: fotos de DNI que ya no usa ningún usuario ni solicitud
+  static scheduleDocumentosHuerfanos() {
+    cron.schedule('0 4 * * 1', async () => {
+      try {
+        await limpiarDocumentosHuerfanos();
+      } catch (error) {
+        logger.error('Error limpiando documentos huérfanos:', error);
+      }
+    }, {
+      timezone: "Europe/Madrid"
+    });
+
+    logger.info('Tarea programada: Limpieza de fotos de DNI sin usar (lunes, 4:00)');
   }
 
   // Pausa entre envíos

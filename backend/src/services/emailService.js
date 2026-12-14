@@ -7,22 +7,14 @@ import {
   fromAdmin,
 } from '../config/mailer.js';
 import logger from '../config/logger.js';
+// Lo que escribe la gente (formularios, nombres) se escapa en los emails
+import { escapar } from '../utils/html.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-// Lo que escribe la gente (formularios, nombres) se escapa: así no puede
-// meter HTML ni enlaces en los emails
-const escapar = (texto = '') =>
-  String(texto ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 
 // "17:00:00" → "17:00"
 const formatHora = (horaEvento) => {

@@ -196,40 +196,6 @@ export const logout = async (req, res) => {
 };
 
 /**
- * Comprobar si un email ya existe
- * GET /api/auth/check-email/:email
- */
-export const checkEmail = async (req, res) => {
-  try {
-    const { email } = req.params;
-
-    if (!isValidEmail(email)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Email inválido'
-      });
-    }
-
-    const exists = await User.emailExists(email.toLowerCase().trim());
-
-    return res.status(200).json({
-      success: true,
-      data: {
-        exists,
-        available: !exists
-      }
-    });
-
-  } catch (error) {
-    logger.error('Error en checkEmail:', error);
-    return res.status(500).json({
-      success: false,
-      message: 'Error al verificar email'
-    });
-  }
-};
-
-/**
  * Solicitar el reset de contraseña
  * POST /api/auth/forgot-password
  * Body: { email }
@@ -487,7 +453,6 @@ export default {
   login,
   refreshToken,
   logout,
-  checkEmail,
   forgotPassword,
   resetPassword
 };

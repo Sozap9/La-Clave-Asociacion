@@ -5,13 +5,7 @@ import {
   fromAdmin,
 } from '../config/mailer.js';
 import logger from '../config/logger.js';
-
-const escapar = (texto = '') =>
-  String(texto)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+import { escapar } from '../utils/html.js';
 
 const euros = (importe) => `${Number(importe || 0).toFixed(2).replace('.', ',')} €`;
 

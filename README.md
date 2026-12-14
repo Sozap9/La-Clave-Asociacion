@@ -37,7 +37,7 @@ Plataforma web full stack para **La Clave 981**, una asociación cultural: web p
 | Base de datos | MySQL |
 | Autenticación y seguridad | JWT, bcrypt, Helmet, rate limiting, validación con express-validator |
 | Pagos | Stripe (Checkout y webhooks) |
-| Otros | Nodemailer / Brevo (emails), Web Push, Multer + Sharp (imágenes), PDFKit y json2csv (exportaciones), node-cron |
+| Otros | Brevo (emails), Web Push, Multer + Sharp (imágenes), PDFKit (exportaciones), node-cron |
 | Despliegue | Vercel (frontend) y Railway (backend) |
 
 ## Estructura
@@ -45,7 +45,6 @@ Plataforma web full stack para **La Clave 981**, una asociación cultural: web p
 ```
 backend/    API REST en Express (rutas, controladores, modelos, servicios)
 frontend/   Aplicación React + Vite
-reset_db.sql  Script para vaciar la base de datos de desarrollo
 ```
 
 ## Puesta en marcha en local
@@ -56,7 +55,7 @@ Requisitos: Node.js 20 o superior y MySQL.
 # Backend
 cd backend
 npm install
-cp .env.example .env   # rellena las variables (ver backend/docs/ENVIRONMENT_VARIABLES.md)
+cp .env.example .env   # rellena las variables (cada una lleva su explicación)
 # crea la base de datos e importa los scripts de src/migrations/ en orden (001, 002…)
 npm run dev
 

@@ -1,6 +1,6 @@
 import express from 'express';
 import { submitContact } from '../controllers/contactController.js';
-import { apiLimiter } from '../middleware/rateLimiter.js';
+import { contactoLimiter } from '../middleware/rateLimiter.js';
 import { body } from 'express-validator';
 import { handleValidationErrors } from '../middleware/validationMiddleware.js';
 
@@ -10,7 +10,7 @@ const router = express.Router();
 
 router.post(
   '/',
-  apiLimiter,
+  contactoLimiter,
   [
     body('nombre')
       .trim()

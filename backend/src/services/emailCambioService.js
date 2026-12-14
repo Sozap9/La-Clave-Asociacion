@@ -1,11 +1,6 @@
 import { noreplyTransporter, fromNoreply } from '../config/mailer.js';
 import logger from '../config/logger.js';
-
-const escapar = (texto = '') =>
-  String(texto)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+import { escapar } from '../utils/html.js';
 
 // Misma estructura que el resto de correos; el diseño se unifica más adelante
 const plantilla = (titulo, cuerpo) => `

@@ -32,6 +32,13 @@ export const registroLimiter = limite(
   'Demasiadas solicitudes desde esta conexión. Inténtalo más tarde.'
 );
 
+// Formulario de contacto: cada mensaje es un email a los admins
+export const contactoLimiter = limite(
+  60 * 60 * 1000,
+  5,
+  'Has enviado varios mensajes seguidos. Inténtalo de nuevo más tarde.'
+);
+
 // Recuperar contraseña y confirmar cambio de email (enlaces del correo)
 export const recuperacionLimiter = limite(
   15 * 60 * 1000,
@@ -96,6 +103,7 @@ export const adminStrictLimiter = limite(
 export default {
   loginLimiter,
   registroLimiter,
+  contactoLimiter,
   recuperacionLimiter,
   cuentaLimiter,
   apiLimiter,

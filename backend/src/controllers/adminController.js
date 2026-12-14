@@ -3539,6 +3539,8 @@ export const rechazarSolicitud = async (req, res) => {
       adminId,
       motivo_rechazo.trim(),
     );
+    borrarDocumento(solicitud.dni_front_url);
+    borrarDocumento(solicitud.dni_back_url);
 
     try {
       await EmailService.sendSolicitudRechazada(

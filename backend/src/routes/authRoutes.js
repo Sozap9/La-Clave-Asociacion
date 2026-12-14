@@ -6,7 +6,6 @@ import {
   login,
   refreshToken,
   logout,
-  checkEmail,
   forgotPassword,
   resetPassword
 } from '../controllers/authController.js';
@@ -25,6 +24,7 @@ import {
 } from '../validators/authValidator.js';
 import { handleValidationErrors } from '../middleware/validationMiddleware.js';
 import { uploadSolicitudDNI } from '../config/multer.js';
+import { borrarSubidasSiFalla } from '../utils/documentos.js';
 import { body } from 'express-validator';
 
 const router = express.Router();
@@ -51,6 +51,7 @@ router.post(
 router.post(
   '/solicitud-socio',
   registroLimiter,
+  borrarSubidasSiFalla,
   // Multer antes del validador: hasta entonces req.body no tiene los campos
   uploadSolicitudDNI.fields([
     { name: 'dni_front', maxCount: 1 },
@@ -70,8 +71,6 @@ router.post(
 );
 
 router.post('/refresh-token', refreshToken);
-
-router.get('/check-email/:email', checkEmail);
 
 // Recuperar contraseña
 

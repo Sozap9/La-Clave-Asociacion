@@ -33,23 +33,17 @@ app.use(helmet({
 const corsOptions = {
   origin: function(origin, callback) {
     const allowedOrigins = [
-      "http://localhost:5173",
-      "http://localhost:3006",
-      "http://localhost:3000",
       "https://www.laclave981.com",
       "https://laclave981.com",
-      process.env.FRONTEND_URL
+      process.env.FRONTEND_URL,
+      // localhost solo en desarrollo
+      ...(process.env.NODE_ENV === "development"
+        ? ["http://localhost:5173", "http://localhost:3006", "http://localhost:3000"]
+        : []),
     ].filter(Boolean);
 
-    // Sin origin (curl), orígenes de la lista y subdominios de pages.dev,
-    // workers.dev y vercel.app (las previews de Vercel)
-    if (
-      !origin ||
-      allowedOrigins.includes(origin) ||
-      /\.pages\.dev$/.test(origin) ||
-      /\.workers\.dev$/.test(origin) ||
-      /\.vercel\.app$/.test(origin)
-    ) {
+    // Sin origin (curl, Stripe) u orígenes de la lista
+    if (!origin || allowedOrigins.includes(origin)) {
       callback(null, true);
     } else {
       callback(new Error('Not allowed by CORS'));

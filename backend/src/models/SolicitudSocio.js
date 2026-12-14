@@ -186,7 +186,8 @@ class SolicitudSocio {
     }
   }
 
-  // Marcar solicitud como rechazada
+  // Marcar solicitud como rechazada. Las fotos del DNI no se guardan: quien
+  // llama borra los archivos
   static async rechazar(id, adminId, motivoRechazo) {
     try {
       const sql = `
@@ -194,7 +195,9 @@ class SolicitudSocio {
         SET estado = 'rechazada',
             revisado_por = ?,
             motivo_rechazo = ?,
-            fecha_revision = NOW()
+            fecha_revision = NOW(),
+            dni_front_url = NULL,
+            dni_back_url = NULL
         WHERE id = ?
       `;
       await query(sql, [adminId, motivoRechazo, id]);

@@ -17,13 +17,10 @@ const optionalEnvVars = [
   'DB_PORT',
   'JWT_EXPIRE',
   'JWT_REFRESH_EXPIRE',
-  'STRIPE_PUBLISHABLE_KEY',
   'STRIPE_WEBHOOK_SECRET',
+  'BACKEND_URL',
   // Brevo
-  'BREVO_SMTP_HOST',
-  'BREVO_SMTP_PORT',
-  'BREVO_SMTP_USER',
-  'BREVO_SMTP_KEY',
+  'BREVO_API_KEY',
   'EMAIL_FROM_NAME',
   'EMAIL_NOREPLY',
   'EMAIL_SUPPORT',
@@ -32,10 +29,16 @@ const optionalEnvVars = [
   'ADMIN_PRINCIPAL_EMAIL',
   // App
   'MAX_FILE_SIZE',
-  'UPLOAD_PATH',
-  'MAX_SOCIOS',
-  'CUOTA_MENSUAL_SOCIO',
-  'EDAD_MINIMA'
+  'MAX_SOCIOS_ACTIVOS',
+  'EDAD_MINIMA',
+  'HORA_LIMITE_COMPRA_MISMO_DIA',
+  'BOOKINGS_ENABLED',
+  'GALLERY_ENABLED',
+  'LOG_LEVEL',
+  // Notificaciones push
+  'VAPID_PUBLIC_KEY',
+  'VAPID_PRIVATE_KEY',
+  'VAPID_SUBJECT'
 ];
 
 /**
@@ -64,13 +67,14 @@ export const validateEnv = () => {
   const warnings = [];
 
   // Sin clave de Brevo los emails no salen
-  const brevoVars = ['BREVO_SMTP_HOST', 'BREVO_SMTP_USER', 'BREVO_SMTP_KEY'];
-  const missingBrevoVars = brevoVars.filter(v => !process.env[v]);
-
-  if (missingBrevoVars.length > 0) {
+  if (!process.env.BREVO_API_KEY) {
     warnings.push(
-      `Brevo SMTP (modo mock activo) — faltan: ${missingBrevoVars.join(', ')} — los emails se loguearán en consola pero NO se enviarán`
+      'BREVO_API_KEY (modo mock activo) — los emails se loguearán en consola pero NO se enviarán'
     );
+  }
+
+  if (!process.env.BACKEND_URL) {
+    warnings.push('BACKEND_URL — el QR de los emails de las entradas no se verá');
   }
 
   if (!process.env.ADMIN_NOTIFICATION_EMAILS) {
