@@ -1037,6 +1037,35 @@ CREATE TABLE `solicitudes_socios` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `solicitudes_reembolso`
+--
+
+DROP TABLE IF EXISTS `solicitudes_reembolso`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `solicitudes_reembolso` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `booking_id` int NOT NULL,
+  `socio_id` int NOT NULL,
+  `motivo` text COLLATE utf8mb4_unicode_ci,
+  `estado` enum('pendiente','aceptada','rechazada','anulada') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pendiente',
+  `importe` decimal(10,2) DEFAULT NULL,
+  `stripe_refund_id` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `respuesta_admin` text COLLATE utf8mb4_unicode_ci,
+  `revisado_por` int DEFAULT NULL,
+  `fecha_revision` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_booking` (`booking_id`),
+  KEY `idx_socio` (`socio_id`),
+  KEY `idx_estado` (`estado`),
+  CONSTRAINT `solicitudes_reembolso_booking_fk` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `solicitudes_reembolso_socio_fk` FOREIGN KEY (`socio_id`) REFERENCES `socios` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `users`
 --
 

@@ -8,8 +8,10 @@ import {
   retryBookingPayment,
   getBookingQRImage
 } from '../controllers/bookingController.js';
+import { solicitarReembolso } from '../controllers/reembolsoController.js';
 import { authenticate } from '../middleware/authMiddleware.js';
 import { isSocio } from '../middleware/roleMiddleware.js';
+import { body } from 'express-validator';
 import {
   createBookingValidator,
   bookingIdValidator,
@@ -53,6 +55,19 @@ router.post(
   bookingIdValidator,
   handleValidationErrors,
   retryBookingPayment
+);
+
+// Pedir la devolución de una entrada pagada (la acepta o rechaza un admin)
+router.post(
+  '/:id/reembolso',
+  isSocio,
+  bookingIdValidator,
+  body('motivo')
+    .optional({ nullable: true, checkFalsy: true })
+    .trim()
+    .isLength({ max: 500 }).withMessage('El motivo no puede superar 500 caracteres'),
+  handleValidationErrors,
+  solicitarReembolso
 );
 
 router.delete(

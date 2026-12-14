@@ -551,17 +551,19 @@ export const togglePublishEvent = async (req, res) => {
 export const cancelEvent = async (req, res) => {
   try {
     const { id } = req.params;
-    const { motivo } = req.body;
-    
+    const motivo = req.body?.motivo;
+
     await pool.execute(
       'UPDATE events SET estado = "cancelled", motivo_cancelacion = ?, updated_at = NOW() WHERE id = ?', 
       [motivo || 'Cancelled by administration', id]
     );
     
-    // También se cancelan sus reservas confirmadas
+    // También se cancelan sus reservas, incluidas las que estaban a medio pagar.
+    // El dinero se devuelve aparte, con "Reembolsar entradas".
     await pool.execute(
-      'UPDATE bookings SET estado = "cancelada", motivo_cancelacion = ? WHERE event_id = ? AND estado = "confirmada"', 
-      [motivo || 'Event cancelled', id]
+      `UPDATE bookings SET estado = "cancelada", fecha_cancelacion = NOW(), motivo_cancelacion = ?
+       WHERE event_id = ? AND estado IN ("confirmada", "esperando_pago")`,
+      [motivo || 'Evento cancelado', id]
     );
     
     logger.info('Evento cancelado', { eventId: id });

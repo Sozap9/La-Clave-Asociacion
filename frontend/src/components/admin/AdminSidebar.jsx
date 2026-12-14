@@ -15,9 +15,13 @@ import {
   FileText,
   X,
   ClipboardList,
+  RotateCcw,
 } from "lucide-react";
 import SidebarSection from "./SidebarSection";
-import { getSolicitudesPendientesCount } from "../../api/adminApi";
+import {
+  getSolicitudesPendientesCount,
+  getReembolsosPendientesCount,
+} from "../../api/adminApi";
 import { FEATURES } from "../../utils/constants";
 
 const AdminSidebar = ({ isOpen, onClose }) => {
@@ -27,13 +31,18 @@ const AdminSidebar = ({ isOpen, onClose }) => {
 
   const [openMenu, setOpenMenu] = useState(null);
   const [pendientesCount, setPendientesCount] = useState(0);
+  const [devolucionesCount, setDevolucionesCount] = useState(0);
 
-  // Contador de solicitudes pendientes
+  // Contadores de solicitudes de socio y de devoluciones pendientes
   useEffect(() => {
     const fetchCount = async () => {
       try {
-        const res = await getSolicitudesPendientesCount();
-        if (res.success) setPendientesCount(res.data.total || 0);
+        const [solicitudes, devoluciones] = await Promise.all([
+          getSolicitudesPendientesCount(),
+          getReembolsosPendientesCount(),
+        ]);
+        if (solicitudes.success) setPendientesCount(solicitudes.data.total || 0);
+        if (devoluciones.success) setDevolucionesCount(devoluciones.data.total || 0);
       } catch {
         /* silencioso */
       }
@@ -89,6 +98,12 @@ const AdminSidebar = ({ isOpen, onClose }) => {
       path: "/admin/reservas/verificar-qr",
       label: "Verificar QR",
       icon: Ticket,
+    },
+    {
+      path: "/admin/reservas/devoluciones",
+      label: "Devoluciones",
+      icon: RotateCcw,
+      badge: devolucionesCount,
     },
     { path: "/admin/stats/reservas", label: "Estadísticas", icon: BarChart3 },
   ];

@@ -2,6 +2,7 @@ import Booking from "../models/Booking.js";
 import Event from "../models/Event.js";
 import EventTicketTier from "../models/EventTicketTier.js";
 import Socio from "../models/Socio.js";
+import SolicitudReembolso from "../models/SolicitudReembolso.js";
 import User from "../models/User.js";
 import EmailService from "../services/emailService.js";
 import { generateQRCodeBase64 } from "../utils/qrCodeGenerator.js";
@@ -559,6 +560,14 @@ export const cancelBooking = async (req, res) => {
       });
     }
 
+    // Una entrada pagada no se cancela: se pide la devolución y la revisa un admin
+    if (booking.estado === "confirmada" && Number(booking.precio_pagado) > 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Las entradas pagadas no se cancelan: pide la devolución desde Mis entradas",
+      });
+    }
+
     // Las confirmadas tienen hora límite (HORA_LIMITE_COMPRA_MISMO_DIA);
     // las esperando_pago se pueden cancelar siempre
     if (booking.estado === "confirmada") {
@@ -803,6 +812,14 @@ export const verifyQRAndCheckIn = async (req, res) => {
         message: "Esta entrada se acaba de escanear en otro dispositivo",
       });
     }
+
+    // Una entrada usada ya no se puede devolver
+    SolicitudReembolso.cerrarPendientesDeBooking(booking.id, {
+      estado: "anulada",
+      respuesta: "La entrada se usó en el evento",
+    }).catch((error) =>
+      logger.error("Error anulando la devolución pendiente tras el check-in:", error),
+    );
 
     registrarActividad({
       userId: req.user?.id || null,

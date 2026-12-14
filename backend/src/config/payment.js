@@ -211,10 +211,14 @@ export const verifyWebhook = (payload, signature) => {
   }
 };
 
-// Reembolso
-export const refundPayment = async (paymentIntentId) => {
+// Reembolso de lo que quede por devolver del pago. Stripe rechaza un segundo
+// reembolso total con el código charge_already_refunded
+export const refundPayment = async (paymentIntentId, metadata) => {
   try {
-    return await getStripe().refunds.create({ payment_intent: paymentIntentId });
+    return await getStripe().refunds.create({
+      payment_intent: paymentIntentId,
+      ...(metadata && { metadata }),
+    });
   } catch (error) {
     logger.error('Error creando reembolso:', error);
     throw error;

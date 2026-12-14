@@ -78,6 +78,14 @@ import {
   verifyQRAndCheckIn,
 } from "../controllers/bookingController.js";
 
+import {
+  listarReembolsos,
+  contarReembolsosPendientes,
+  aceptarReembolso,
+  rechazarReembolso,
+  reembolsarEvento,
+} from "../controllers/reembolsoController.js";
+
 import { authenticate } from "../middleware/authMiddleware.js";
 import { isAdmin } from "../middleware/roleMiddleware.js";
 import { adminStrictLimiter } from "../middleware/rateLimiter.js";
@@ -235,6 +243,14 @@ router.delete("/events/:id", adminStrictLimiter, deleteEvent);
 
 router.patch("/events/:id/cancel", adminStrictLimiter, cancelEvent);
 
+router.post(
+  "/events/:id/reembolsar",
+  adminStrictLimiter,
+  idParamValidator,
+  handleValidationErrors,
+  reembolsarEvento,
+);
+
 router.patch("/events/:id/publish", publishEvent);
 
 // Reservas
@@ -270,6 +286,37 @@ router.get(
 );
 
 router.patch("/bookings/:id/cancel", adminStrictLimiter, cancelBookingAdmin);
+
+// Devoluciones
+
+router.get(
+  "/reembolsos",
+  paginationValidator,
+  searchQueryValidator,
+  handleValidationErrors,
+  listarReembolsos,
+);
+
+router.get("/reembolsos/pendientes/count", contarReembolsosPendientes);
+
+router.put(
+  "/reembolsos/:id/aceptar",
+  adminStrictLimiter,
+  idParamValidator,
+  handleValidationErrors,
+  aceptarReembolso,
+);
+
+router.put(
+  "/reembolsos/:id/rechazar",
+  idParamValidator,
+  body("respuesta")
+    .trim()
+    .notEmpty().withMessage("El motivo del rechazo es obligatorio")
+    .isLength({ max: 500 }).withMessage("El motivo no puede superar 500 caracteres"),
+  handleValidationErrors,
+  rechazarReembolso,
+);
 
 router.post(
   "/bookings/:id/reenviar",

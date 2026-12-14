@@ -118,6 +118,25 @@ export const retryBookingPayment = async (bookingId, token) => {
   }
 };
 
+// Pedir la devolución de una entrada pagada
+export const solicitarReembolso = async (bookingId, token, motivo = '') => {
+  try {
+    const response = await fetch(`${API_URL}/bookings/${bookingId}/reembolso`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({ motivo })
+    });
+    const data = await response.json();
+    return { ...data, status: response.status };
+  } catch (error) {
+    console.error('Error al pedir la devolución:', error);
+    throw error;
+  }
+};
+
 // Cancelar reserva
 export const cancelBooking = async (bookingId, token, motivo = '') => {
   try {

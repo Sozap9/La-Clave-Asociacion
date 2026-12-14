@@ -592,6 +592,77 @@ export const getRecentActivity = async (limit = 50) => {
 
 // Solicitudes de socio
 
+// Devoluciones
+
+export const getReembolsos = async (params = {}) => {
+  try {
+    const queryParams = new URLSearchParams();
+    if (params.estado) queryParams.append("estado", params.estado);
+    if (params.search) queryParams.append("search", params.search);
+    if (params.page) queryParams.append("page", params.page);
+    if (params.limit) queryParams.append("limit", params.limit);
+    const response = await fetch(`${API_URL}/admin/reembolsos?${queryParams}`, {
+      headers: getAuthHeaders(),
+    });
+    return await response.json();
+  } catch (error) {
+    console.error("Error fetching reembolsos:", error);
+    throw error;
+  }
+};
+
+export const getReembolsosPendientesCount = async () => {
+  try {
+    const response = await fetch(`${API_URL}/admin/reembolsos/pendientes/count`, {
+      headers: getAuthHeaders(),
+    });
+    return await response.json();
+  } catch (error) {
+    console.error("Error fetching reembolsos count:", error);
+    throw error;
+  }
+};
+
+export const aceptarReembolso = async (id) => {
+  try {
+    const response = await fetch(`${API_URL}/admin/reembolsos/${id}/aceptar`, {
+      method: "PUT",
+      headers: getAuthHeaders(),
+    });
+    return await response.json();
+  } catch (error) {
+    console.error("Error aceptar reembolso:", error);
+    throw error;
+  }
+};
+
+export const rechazarReembolso = async (id, respuesta) => {
+  try {
+    const response = await fetch(`${API_URL}/admin/reembolsos/${id}/rechazar`, {
+      method: "PUT",
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ respuesta }),
+    });
+    return await response.json();
+  } catch (error) {
+    console.error("Error rechazar reembolso:", error);
+    throw error;
+  }
+};
+
+export const reembolsarEvento = async (id) => {
+  try {
+    const response = await fetch(`${API_URL}/admin/events/${id}/reembolsar`, {
+      method: "POST",
+      headers: getAuthHeaders(),
+    });
+    return await response.json();
+  } catch (error) {
+    console.error("Error reembolsar evento:", error);
+    throw error;
+  }
+};
+
 export const getSolicitudesPendientesCount = async () => {
   try {
     const response = await fetch(

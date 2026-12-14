@@ -224,9 +224,14 @@ class Booking {
           e.precio_socio,
           e.precio_invitado,
           e.permite_invitados,
-          e.destacado
+          e.destacado,
+          sr.estado AS reembolso_estado,
+          sr.respuesta_admin AS reembolso_respuesta
         FROM bookings b
         INNER JOIN events e ON b.event_id = e.id
+        LEFT JOIN solicitudes_reembolso sr ON sr.id = (
+          SELECT MAX(id) FROM solicitudes_reembolso WHERE booking_id = b.id
+        )
         WHERE b.socio_id = ?
       `;
 

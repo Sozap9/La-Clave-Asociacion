@@ -36,6 +36,7 @@ import AdminStatsPagos from "./pages/admin/AdminStatsPagos";
 import AdminGallery from "./pages/admin/AdminGallery";
 import AdminGalleryImages from "./pages/admin/AdminGalleryImages";
 import AdminSolicitudes from "./pages/admin/AdminSolicitudes";
+import AdminReembolsos from "./pages/admin/AdminReembolsos";
 
 import AdminExportSocios from "./pages/admin/AdminExportSocios";
 import AdminExportEventos from "./pages/admin/AdminExportEventos";
@@ -299,6 +300,16 @@ export const router = createBrowserRouter([
       <ProtectedRoute requireAdmin>
         <AdminLayout>
           <AdminVerifyQR />
+        </AdminLayout>
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: "/admin/reservas/devoluciones",
+    element: (
+      <ProtectedRoute requireAdmin>
+        <AdminLayout>
+          <AdminReembolsos />
         </AdminLayout>
       </ProtectedRoute>
     ),

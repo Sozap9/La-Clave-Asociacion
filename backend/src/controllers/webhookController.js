@@ -2,6 +2,7 @@ import { verifyWebhook } from "../config/payment.js";
 import { query } from "../config/database.js";
 import Socio from "../models/Socio.js";
 import Booking from "../models/Booking.js";
+import SolicitudReembolso from "../models/SolicitudReembolso.js";
 import Event from "../models/Event.js";
 import User from "../models/User.js";
 import EmailService from "../services/emailService.js";
@@ -405,7 +406,7 @@ async function handleChargeRefunded(charge) {
     }
 
     await query(
-      `UPDATE payments SET estado = ?, metadata = JSON_SET(COALESCE(metadata, '{}'), '$.amount_refunded', ?) WHERE id = ?`,
+      `UPDATE payments SET estado = ?, fecha_reembolso = NOW(), metadata = JSON_SET(COALESCE(metadata, '{}'), '$.amount_refunded', ?) WHERE id = ?`,
       [isFullyRefunded ? "reembolsado" : "reembolsado_parcial", amountRefunded, payment.id],
     );
 
@@ -423,9 +424,17 @@ async function handleChargeRefunded(charge) {
     if (bookingId && isFullyRefunded) {
       const booking = await Booking.findById(bookingId);
 
-      if (booking && booking.estado === "confirmada") {
-        await Booking.cancel(bookingId, "Pago reembolsado en Stripe");
+      // Solo si sigue confirmada: si la web ya la anuló, la plaza ya se liberó
+      const cancelada = booking
+        ? await query(
+            `UPDATE bookings
+             SET estado = 'cancelada', fecha_cancelacion = NOW(), motivo_cancelacion = ?
+             WHERE id = ? AND estado = 'confirmada'`,
+            ["Pago reembolsado en Stripe", bookingId],
+          )
+        : null;
 
+      if (cancelada?.affectedRows > 0) {
         await query(
           `UPDATE events SET entradas_disponibles = entradas_disponibles + ?,
                               entradas_reservadas = GREATEST(entradas_reservadas - ?, 0)
@@ -433,10 +442,18 @@ async function handleChargeRefunded(charge) {
           [booking.numero_entradas, booking.numero_entradas, booking.event_id],
         );
 
-        logger.info("↩ Reserva cancelada y aforo liberado por reembolso:", {
+        logger.info("Reserva cancelada y aforo liberado por reembolso:", {
           bookingId,
           chargeId: charge.id,
           amountRefunded,
+        });
+      }
+
+      if (booking) {
+        await SolicitudReembolso.cerrarPendientesDeBooking(bookingId, {
+          estado: "aceptada",
+          respuesta: "Devuelta desde Stripe",
+          importe: amountRefunded,
         });
       }
     }

@@ -1,6 +1,11 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { getMyBookings, cancelBooking, retryBookingPayment } from "../api/eventsApi";
+import {
+  getMyBookings,
+  cancelBooking,
+  retryBookingPayment,
+  solicitarReembolso,
+} from "../api/eventsApi";
 import {
   Calendar,
   MapPin,
@@ -11,6 +16,7 @@ import {
   AlertCircle,
   CheckCircle,
   XCircle,
+  RotateCcw,
 } from "lucide-react";
 import Button from "../components/common/Button";
 import Loader from "../components/common/Loader";
@@ -45,6 +51,26 @@ const esEventoFinalizado = (booking) => {
   return finEvento <= new Date();
 };
 
+// La devolución se puede pedir hasta 1 hora antes del inicio, como en el backend
+const MARGEN_DEVOLUCION_MS = 60 * 60 * 1000;
+
+const esEntradaPagada = (booking) => Number(booking.precio_pagado) > 0;
+
+const puedePedirDevolucion = (booking) => {
+  if (booking.estado !== "confirmada" || !esEntradaPagada(booking)) return false;
+  if (booking.reembolso_estado) return false;
+  const fecha = new Date(booking.fecha_evento);
+  const [hora, minuto] = (booking.hora_evento || "00:00").split(":").map(Number);
+  const inicio = new Date(
+    fecha.getFullYear(),
+    fecha.getMonth(),
+    fecha.getDate(),
+    hora || 0,
+    minuto || 0,
+  );
+  return Date.now() < inicio.getTime() - MARGEN_DEVOLUCION_MS;
+};
+
 const MisEntradas = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -76,6 +102,13 @@ const MisEntradas = () => {
   const [cancelReason, setCancelReason] = useState("");
   const [cancelling, setCancelling] = useState(false);
   const [cancelSuccess, setCancelSuccess] = useState(false);
+
+  // Modal Devolución
+  const [showRefundModal, setShowRefundModal] = useState(false);
+  const [refundReason, setRefundReason] = useState("");
+  const [requestingRefund, setRequestingRefund] = useState(false);
+  const [refundSuccess, setRefundSuccess] = useState(false);
+  const [refundError, setRefundError] = useState("");
 
   // Reanudar el pago de una reserva esperando_pago
   const [payingBookingId, setPayingBookingId] = useState(null);
@@ -147,8 +180,9 @@ const MisEntradas = () => {
       const result = await getMyBookings(token);
 
       if (result.success) {
+        // Las canceladas no se muestran, salvo las devueltas (en "Todos")
         const activeBookings = (result.data || []).filter(
-          (b) => b.estado !== "cancelada"
+          (b) => b.estado !== "cancelada" || b.reembolso_estado === "aceptada"
         );
 
         setBookings(activeBookings);
@@ -267,6 +301,47 @@ const MisEntradas = () => {
     }
   };
 
+  const handleRefundClick = (booking, e) => {
+    e.stopPropagation();
+    setSelectedBooking(booking);
+    setRefundReason("");
+    setRefundError("");
+    setRefundSuccess(false);
+    setShowRefundModal(true);
+  };
+
+  const handleRequestRefund = async () => {
+    setRequestingRefund(true);
+    setRefundError("");
+
+    try {
+      const token = localStorage.getItem("token");
+      const result = await solicitarReembolso(
+        selectedBooking.id,
+        token,
+        refundReason
+      );
+
+      if (result.success) {
+        setRefundSuccess(true);
+        setTimeout(() => {
+          setShowRefundModal(false);
+          fetchBookings();
+        }, 2500);
+      } else {
+        setRefundError(
+          result.errors?.[0]?.message ||
+            result.message ||
+            "No se pudo enviar la solicitud"
+        );
+      }
+    } catch {
+      setRefundError("Error de conexión. Intenta de nuevo.");
+    } finally {
+      setRequestingRefund(false);
+    }
+  };
+
   const handlePayNow = async (booking, e) => {
     e.stopPropagation();
     setPayError("");
@@ -331,6 +406,11 @@ const MisEntradas = () => {
         icon: AlertCircle,
         className: "bg-[#1a1a1a] text-gray-400 border-[#333333]",
       },
+      reembolsada: {
+        text: "Devuelta",
+        icon: RotateCcw,
+        className: "bg-[#1a1a1a] text-gray-400 border-[#333333]",
+      },
     };
 
     const badge = badges[estado] || badges.confirmada;
@@ -347,11 +427,14 @@ const MisEntradas = () => {
     );
   };
 
+  // Las pagadas no se cancelan: se pide la devolución
   const canCancel = (booking) => {
     const isFuture = !esEventoFinalizado(booking);
     // Las esperando_pago se pueden cancelar siempre
     if (booking.estado === "esperando_pago") return true;
-    return booking.estado === "confirmada" && isFuture;
+    return (
+      booking.estado === "confirmada" && isFuture && !esEntradaPagada(booking)
+    );
   };
 
   const counts = {
@@ -495,7 +578,12 @@ const MisEntradas = () => {
                       </div>
 
                       <div className="flex-shrink-0">
-                        {getStatusBadge(booking.estado)}
+                        {getStatusBadge(
+                          booking.estado === "cancelada" &&
+                            booking.reembolso_estado === "aceptada"
+                            ? "reembolsada"
+                            : booking.estado
+                        )}
                       </div>
                     </div>
 
@@ -505,6 +593,24 @@ const MisEntradas = () => {
                         {booking.codigo_reserva}
                       </span>
                     </div>
+
+                    {booking.estado === "confirmada" &&
+                      booking.reembolso_estado === "pendiente" && (
+                        <p className="mb-3 text-sm text-amber-300">
+                          Devolución solicitada: la estamos revisando. Tu
+                          entrada sigue siendo válida mientras tanto.
+                        </p>
+                      )}
+
+                    {booking.estado === "confirmada" &&
+                      booking.reembolso_estado === "rechazada" && (
+                        <p className="mb-3 text-sm text-gray-400">
+                          Devolución no aceptada
+                          {booking.reembolso_respuesta
+                            ? `: ${booking.reembolso_respuesta}`
+                            : ""}
+                        </p>
+                      )}
 
                     <div className="flex gap-2">
                       {booking.estado === "confirmada" && (
@@ -537,6 +643,16 @@ const MisEntradas = () => {
                         >
                           <XCircle size={16} />
                           Cancelar
+                        </button>
+                      )}
+
+                      {puedePedirDevolucion(booking) && (
+                        <button
+                          onClick={(e) => handleRefundClick(booking, e)}
+                          className="btn btn-outline text-sm px-4 py-2 flex items-center gap-2"
+                        >
+                          <RotateCcw size={16} />
+                          Solicitar devolución
                         </button>
                       )}
                     </div>
@@ -767,6 +883,114 @@ const MisEntradas = () => {
                   </h4>
                   <p className="text-gray-400">
                     Tu reserva ha sido cancelada exitosamente
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Modal de devolución */}
+      {showRefundModal && selectedBooking && (
+        <>
+          <div
+            className="fixed inset-0 bg-black/90 z-50"
+            onClick={() => !requestingRefund && setShowRefundModal(false)}
+          />
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div className="bg-[#0a0a0a] max-w-md w-full border border-[#262626] p-6">
+              <div className="flex justify-between items-center mb-6">
+                <h3 className="text-2xl font-light text-white uppercase tracking-wide">
+                  Solicitar devolución
+                </h3>
+                <button
+                  onClick={() => !requestingRefund && setShowRefundModal(false)}
+                  className="text-gray-400 hover:text-white transition-colors"
+                  disabled={requestingRefund}
+                >
+                  <X size={24} />
+                </button>
+              </div>
+
+              {!refundSuccess ? (
+                <>
+                  <div className="mb-6">
+                    <p className="text-gray-500 text-xs uppercase tracking-widest mb-1">
+                      Evento
+                    </p>
+                    <p className="text-white text-lg font-light uppercase tracking-wide">
+                      {selectedBooking.evento_titulo}
+                    </p>
+                    <p className="text-gray-500 text-sm mt-1">
+                      {formatDate(selectedBooking.fecha_evento)} —{" "}
+                      {formatTime(selectedBooking.hora_evento)}
+                    </p>
+                  </div>
+
+                  <div className="bg-[#1a1a1a] border border-[#262626] p-4 mb-6 space-y-2">
+                    <p className="text-gray-400 text-sm">
+                      La asociación revisará tu solicitud y te avisará por
+                      email. Si se acepta, se te devolverán{" "}
+                      {Number(selectedBooking.precio_pagado)
+                        .toFixed(2)
+                        .replace(".", ",")}{" "}
+                      € a la tarjeta con la que pagaste y la entrada quedará
+                      anulada.
+                    </p>
+                    <p className="text-gray-400 text-sm">
+                      Mientras tanto tu entrada sigue siendo válida. Si la usas
+                      en el evento, la solicitud se anula.
+                    </p>
+                  </div>
+
+                  <div className="mb-6">
+                    <label className="block text-gray-500 text-xs uppercase tracking-widest mb-2">
+                      Motivo (opcional)
+                    </label>
+                    <textarea
+                      value={refundReason}
+                      onChange={(e) => setRefundReason(e.target.value)}
+                      maxLength={500}
+                      className="input w-full h-24 resize-none"
+                      placeholder="Cuéntanos por qué no puedes venir..."
+                      disabled={requestingRefund}
+                    />
+                  </div>
+
+                  {refundError && (
+                    <div className="bg-red-500/20 border border-red-500 text-red-200 px-4 py-3 rounded-lg mb-6 text-sm">
+                      {refundError}
+                    </div>
+                  )}
+
+                  <div className="flex gap-3">
+                    <Button
+                      variant="outline"
+                      onClick={() => setShowRefundModal(false)}
+                      disabled={requestingRefund}
+                      className="flex-1"
+                    >
+                      Volver
+                    </Button>
+                    <Button
+                      variant="primary"
+                      onClick={handleRequestRefund}
+                      disabled={requestingRefund}
+                      className="flex-1"
+                    >
+                      {requestingRefund ? "Enviando..." : "Enviar solicitud"}
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <div className="text-center py-8">
+                  <CheckCircle className="text-primary-300 w-16 h-16 mx-auto mb-4" />
+                  <h4 className="text-xl font-light text-white uppercase tracking-wide mb-2">
+                    Solicitud enviada
+                  </h4>
+                  <p className="text-gray-400">
+                    Te avisaremos por email cuando la revisemos
                   </p>
                 </div>
               )}

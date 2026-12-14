@@ -88,7 +88,8 @@ router.patch('/:id/unpublish', unpublishEvent);
 
 router.patch('/:id/toggle-publish', togglePublishEvent);
 
-router.patch('/:id/cancel', cancelEvent);
+// Estas rutas van antes del express.json() de app.js: el motivo se lee aquí
+router.patch('/:id/cancel', express.json(), cancelEvent);
 
 router.patch('/:id/feature', featureEvent);
 

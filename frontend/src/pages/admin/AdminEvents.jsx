@@ -5,6 +5,8 @@ import {
   deleteEvent,
   togglePublishEvent,
   toggleFeatureEvent,
+  cancelEvent,
+  reembolsarEvento,
 } from "../../api/adminApi";
 import {
   Calendar,
@@ -15,6 +17,8 @@ import {
   Eye,
   EyeOff,
   Star,
+  Ban,
+  RotateCcw,
 } from "lucide-react";
 import FilterBar from "../../components/UI/FilterBar";
 import SearchInput from "../../components/UI/SearchInput";
@@ -35,6 +39,7 @@ const AdminEvents = () => {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [deletingId, setDeletingId] = useState(null);
+  const [processingId, setProcessingId] = useState(null);
 
   const [filters, setFilters] = useState({
     status: "all",
@@ -151,6 +156,64 @@ const AdminEvents = () => {
     }
   };
 
+  // Anula sus reservas; el dinero se devuelve después con "Reembolsar entradas"
+  const handleCancelEvent = async (event) => {
+    const motivo = window.prompt(
+      `¿Cancelar "${event.titulo}"? Se anularán todas sus reservas.\n\nMotivo (opcional):`,
+      "",
+    );
+    if (motivo === null) return;
+
+    setProcessingId(event.id);
+    try {
+      const result = await cancelEvent(event.id, motivo.trim());
+      if (result.success) {
+        // fetchEvents limpia los avisos: el mensaje va después
+        await fetchEvents();
+        setSuccess(
+          'Evento cancelado. Para devolver el dinero de las entradas, pulsa "Reembolsar entradas".',
+        );
+      } else {
+        setError(result.message || "Error al cancelar el evento");
+      }
+    } catch {
+      setError("Error de conexión");
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  const handleRefundAll = async (event) => {
+    if (
+      !window.confirm(
+        `Se devolverá en Stripe el dinero de todas las entradas pagadas de "${event.titulo}" que no se hayan devuelto ya, y se avisará a cada socio por email. ¿Continuar?`,
+      )
+    )
+      return;
+
+    setProcessingId(event.id);
+    setError("");
+    setSuccess("");
+    try {
+      const result = await reembolsarEvento(event.id);
+      const fallidas = result.data?.fallidas || [];
+      if (result.success) {
+        setSuccess(result.message);
+      } else {
+        setError(
+          [
+            result.message || "Error al devolver las entradas",
+            ...fallidas.map((f) => `${f.codigo_reserva} (${f.socio}): ${f.error}`),
+          ].join("\n"),
+        );
+      }
+    } catch {
+      setError("Error de conexión");
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
   const handleTogglePublish = async (id) => {
     try {
       const result = await togglePublishEvent(id);
@@ -253,7 +316,7 @@ const AdminEvents = () => {
 
       {/* Avisos */}
       {error && (
-        <div className="bg-red-500/20 border border-red-500 text-red-200 px-4 py-3 rounded-lg mb-6">
+        <div className="bg-red-500/20 border border-red-500 text-red-200 px-4 py-3 rounded-lg mb-6 whitespace-pre-line">
           {error}
           <button
             onClick={() => setError("")}
@@ -373,6 +436,27 @@ const AdminEvents = () => {
                     color: "primary",
                     title: "Editar",
                   },
+                  ...(event.estado === "cancelled"
+                    ? [
+                        {
+                          icon: <RotateCcw size={20} />,
+                          onClick: () => handleRefundAll(event),
+                          color: "green",
+                          title: "Reembolsar entradas",
+                          disabled: processingId === event.id,
+                        },
+                      ]
+                    : event.estado !== "draft" && !isPast
+                      ? [
+                          {
+                            icon: <Ban size={20} />,
+                            onClick: () => handleCancelEvent(event),
+                            color: "red",
+                            title: "Cancelar evento",
+                            disabled: processingId === event.id,
+                          },
+                        ]
+                      : []),
                   {
                     icon: <Trash2 size={20} />,
                     onClick: () => handleDelete(event.id),
