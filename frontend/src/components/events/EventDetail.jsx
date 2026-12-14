@@ -12,6 +12,8 @@ const EventDetail = ({ event, isOpen, onClose }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
+  // Aforo completo: aviso de lista de espera, sin redirigir
+  const [waitingListMessage, setWaitingListMessage] = useState("");
 
   // Token caducado: fetch no pasa por el interceptor de axios
   function expireSession(message) {
@@ -138,7 +140,12 @@ const EventDetail = ({ event, isOpen, onClose }) => {
           return;
         }
 
-        // Gratis o lista de espera: ya viene resuelto
+        if (result.data?.waiting_list) {
+          setWaitingListMessage(result.message);
+          return;
+        }
+
+        // Gratis: ya viene confirmada
         setSuccess(true);
         setTimeout(() => {
           onClose();
@@ -288,6 +295,14 @@ const EventDetail = ({ event, isOpen, onClose }) => {
 
               {/* Reservar */}
               <div className="md:mt-auto pt-2 flex flex-col gap-3">
+                {waitingListMessage && (
+                  <div
+                    role="status"
+                    className="bg-yellow-500/20 border border-yellow-500 text-yellow-200 px-4 py-3 text-sm"
+                  >
+                    {waitingListMessage}
+                  </div>
+                )}
                 {error && (
                   <div
                     ref={errorRef}

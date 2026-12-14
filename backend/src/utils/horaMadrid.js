@@ -29,4 +29,12 @@ export const inicioEvento = (fechaEvento, horaEvento) => {
   return new Date(comoUtc - offsetMadridMinutos(new Date(comoUtc)) * 60000);
 };
 
-export default { inicioEvento };
+// Instante de fin (hora_fin; si es menor que la de inicio, acaba al día siguiente)
+export const finEvento = (fechaEvento, horaEvento, horaFin) => {
+  const inicio = inicioEvento(fechaEvento, horaEvento);
+  const fin = inicioEvento(fechaEvento, horaFin || '23:59');
+  if (fin < inicio) fin.setTime(fin.getTime() + 24 * 60 * 60 * 1000);
+  return fin;
+};
+
+export default { inicioEvento, finEvento };

@@ -1,5 +1,6 @@
-import { verifyWebhook } from "../config/payment.js";
-import { query } from "../config/database.js";
+import { verifyWebhook, refundPayment } from "../config/payment.js";
+import { query, transaction } from "../config/database.js";
+import { finEvento } from "../utils/horaMadrid.js";
 import Socio from "../models/Socio.js";
 import Booking from "../models/Booking.js";
 import SolicitudReembolso from "../models/SolicitudReembolso.js";
@@ -67,9 +68,20 @@ export const handleStripeWebhook = async (req, res) => {
   }
 };
 
+// Mensaje que ve el socio en Mis entradas si pagó cuando ya no quedaba plaza
+const MENSAJE_PAGO_SIN_PLAZA =
+  "Tu pago llegó cuando ya no quedaban plazas para este evento, así que no se ha podido emitir la entrada. Te hemos devuelto el importe completo a la tarjeta con la que pagaste; puede tardar entre 5 y 10 días en aparecer en tu cuenta.";
+
+const MOTIVO_PAGO_SIN_PLAZA = "Pago recibido sin plaza disponible (devolución automática)";
+
 /**
  * Checkout pagado: confirma la reserva (hasta aquí sigue esperando_pago).
- * Idempotente, porque Stripe reintenta los webhooks.
+ * Todo en una transacción con la reserva bloqueada, e idempotente, porque
+ * Stripe reintenta los webhooks. Casos especiales:
+ * - La reserva ya estaba pagada (dos ventanas de pago abiertas): se devuelve
+ *   el segundo cobro.
+ * - La reserva se anuló antes de llegar el pago: se confirma si aún hay
+ *   plaza y el evento sigue en pie; si no, se devuelve el importe.
  */
 async function handleCheckoutSessionCompleted(session) {
   try {
@@ -82,54 +94,112 @@ async function handleCheckoutSessionCompleted(session) {
       return;
     }
 
-    const booking = await Booking.findById(bookingId);
-    if (!booking) {
-      logger.error("checkout.session.completed: booking no encontrada", {
-        bookingId,
-      });
+    const paymentIntent = session.payment_intent;
+    const importe = (session.amount_total || 0) / 100;
+
+    const resultado = await transaction(async (conn) => {
+      const [bookings] = await conn.execute(
+        `SELECT * FROM bookings WHERE id = ? FOR UPDATE`,
+        [bookingId],
+      );
+      const booking = bookings[0];
+      if (!booking) return { tipo: "inexistente" };
+
+      // Reintento de Stripe: este cobro ya está registrado
+      const [previos] = await conn.execute(
+        `SELECT * FROM payments WHERE stripe_payment_intent_id = ? LIMIT 1`,
+        [paymentIntent],
+      );
+      if (previos.length > 0) return { tipo: "repetido", booking, pago: previos[0] };
+
+      let tipo = "confirmar";
+      if (["confirmada", "asistida"].includes(booking.estado)) {
+        tipo = "duplicado";
+      } else if (booking.estado !== "esperando_pago") {
+        const aforo = await Event.plazasLibresParaCompra(conn, booking.event_id);
+        const [eventos] = await conn.execute(
+          `SELECT fecha_evento, hora_evento, hora_fin FROM events WHERE id = ?`,
+          [booking.event_id],
+        );
+        const terminado =
+          eventos.length === 0 ||
+          finEvento(eventos[0].fecha_evento, eventos[0].hora_evento, eventos[0].hora_fin) <= new Date();
+        const hayPlaza =
+          aforo && aforo.estado === "scheduled" && !terminado &&
+          aforo.libres >= booking.numero_entradas;
+        tipo = hayPlaza ? "confirmar" : "sin_plaza";
+      }
+
+      // El segundo cobro no lleva booking_id: así charge.refunded no anula
+      // la reserva buena y las devoluciones no lo confunden con el pago real
+      const metadata = {
+        event_id: session.metadata?.event_id,
+        checkout_session_id: session.id,
+        ...(tipo === "duplicado"
+          ? { booking_duplicado: bookingId }
+          : { booking_id: bookingId }),
+        ...(tipo !== "confirmar" && { devolucion_automatica: tipo }),
+      };
+
+      const [pagoInsertado] = await conn.execute(
+        `INSERT INTO payments (
+          socio_id, stripe_payment_intent_id, amount, currency, tipo_pago,
+          descripcion, estado, fecha_pago, metadata, created_at
+        ) VALUES (?, ?, ?, 'EUR', 'entrada_evento', ?, 'exitoso', NOW(), ?, NOW())`,
+        [
+          booking.socio_id,
+          paymentIntent,
+          importe,
+          `Entrada a evento (booking ${bookingId})`,
+          JSON.stringify(metadata),
+        ],
+      );
+
+      if (tipo === "confirmar") {
+        // Se guarda el importe pagado: el email de confirmación lo muestra
+        await conn.execute(
+          `UPDATE bookings
+           SET estado = 'confirmada', precio_pagado = ?,
+               fecha_cancelacion = NULL, motivo_cancelacion = NULL
+           WHERE id = ?`,
+          [importe, bookingId],
+        );
+
+        // Aquí se descuenta el aforo público (no al reservar)
+        await conn.execute(
+          `UPDATE events SET entradas_disponibles = entradas_disponibles - ?,
+                              entradas_reservadas = entradas_reservadas + ?
+           WHERE id = ?`,
+          [booking.numero_entradas, booking.numero_entradas, booking.event_id],
+        );
+      }
+
+      return {
+        tipo,
+        booking,
+        pago: { id: pagoInsertado.insertId, stripe_payment_intent_id: paymentIntent, metadata },
+      };
+    });
+
+    if (resultado.tipo === "inexistente") {
+      logger.error("checkout.session.completed: booking no encontrada", { bookingId });
       return;
     }
 
-    if (booking.estado === "confirmada") {
-      logger.info("Booking ya estaba confirmada, se ignora reintento de webhook", {
-        bookingId,
-      });
+    if (resultado.tipo === "repetido") {
+      // Si quedó a medias una devolución automática, se termina ahora
+      await completarDevolucionAutomatica(resultado.pago, resultado.booking);
+      logger.info("Pago ya registrado, se ignora reintento de webhook", { bookingId });
       return;
     }
 
-    // Se guarda el importe pagado: el email de confirmación lo muestra
-    await query(
-      `UPDATE bookings SET estado = 'confirmada', precio_pagado = ? WHERE id = ?`,
-      [(session.amount_total || 0) / 100, bookingId],
-    );
+    if (resultado.tipo !== "confirmar") {
+      await completarDevolucionAutomatica(resultado.pago, resultado.booking);
+      return;
+    }
 
-    // Aquí se descuenta el aforo público (no al reservar)
-    await query(
-      `UPDATE events SET entradas_disponibles = entradas_disponibles - ?,
-                          entradas_reservadas = entradas_reservadas + ?
-       WHERE id = ?`,
-      [booking.numero_entradas, booking.numero_entradas, booking.event_id],
-    );
-
-    await query(
-      `INSERT INTO payments (
-        socio_id, stripe_payment_intent_id, amount, currency, tipo_pago,
-        descripcion, estado, fecha_pago, metadata, created_at
-      ) VALUES (?, ?, ?, 'EUR', 'entrada_evento', ?, 'exitoso', NOW(), ?, NOW())`,
-      [
-        booking.socio_id,
-        session.payment_intent,
-        (session.amount_total || 0) / 100,
-        `Entrada a evento (booking ${bookingId})`,
-        JSON.stringify({
-          event_id: session.metadata?.event_id,
-          booking_id: bookingId,
-          checkout_session_id: session.id,
-        }),
-      ],
-    );
-
-    const event = await Event.findById(session.metadata?.event_id);
+    const { booking } = resultado;
+    const event = await Event.findById(booking.event_id);
     const bookingWithQR = await Booking.findById(bookingId);
 
     try {
@@ -158,14 +228,14 @@ async function handleCheckoutSessionCompleted(session) {
       accion: "crear",
       entidadTipo: "pago",
       entidadId: bookingId,
-      descripcion: `${purchaserUser ? `${purchaserUser.nombre} ${purchaserUser.apellidos}` : "Un socio"} compró ${booking.numero_entradas} entrada${booking.numero_entradas !== 1 ? "s" : ""} para "${event?.titulo || "un evento"}" (${((session.amount_total || 0) / 100).toFixed(2)} €)`,
+      descripcion: `${purchaserUser ? `${purchaserUser.nombre} ${purchaserUser.apellidos}` : "Un socio"} compró ${booking.numero_entradas} entrada${booking.numero_entradas !== 1 ? "s" : ""} para "${event?.titulo || "un evento"}" (${importe.toFixed(2)} €)`,
       ipAddress: null, // llamada de Stripe, sin IP de usuario
     });
 
     logger.info("Pago de entrada confirmado vía Stripe Checkout:", {
       bookingId,
       sessionId: session.id,
-      paymentIntent: session.payment_intent,
+      paymentIntent,
     });
   } catch (error) {
     logger.error("Error en handleCheckoutSessionCompleted:", error);
@@ -174,27 +244,101 @@ async function handleCheckoutSessionCompleted(session) {
 }
 
 /**
- * Checkout caducado sin pagar: se cancela la reserva
+ * Devuelve en Stripe un cobro que no debe quedarse (segundo pago de la misma
+ * reserva, o pago sin plaza). Si Stripe falla, el error sube y Stripe
+ * reintenta el webhook, que vuelve a pasar por aquí.
+ */
+async function completarDevolucionAutomatica(pago, booking) {
+  const metadata =
+    typeof pago.metadata === "string" ? JSON.parse(pago.metadata || "{}") : pago.metadata || {};
+  const motivo = metadata.devolucion_automatica;
+  if (!motivo || pago.estado === "reembolsado") return;
+
+  let refund = null;
+  try {
+    refund = await refundPayment(pago.stripe_payment_intent_id, {
+      booking_id: String(booking.id),
+      motivo: motivo === "duplicado" ? "pago_duplicado" : "sin_plaza",
+    });
+  } catch (error) {
+    if (error.code !== "charge_already_refunded") throw error;
+  }
+
+  const [actual] = await query(`SELECT amount FROM payments WHERE id = ?`, [pago.id]);
+  const importe = Number(actual?.amount || 0);
+
+  await query(
+    `UPDATE payments
+     SET estado = 'reembolsado', fecha_reembolso = NOW(),
+         metadata = JSON_SET(COALESCE(metadata, '{}'), '$.amount_refunded', ?)
+     WHERE id = ? AND estado <> 'reembolsado'`,
+    [importe, pago.id],
+  );
+
+  // El pago sin plaza queda como devolución aceptada: el socio ve el aviso en
+  // Mis entradas y el admin lo tiene en Devoluciones
+  if (motivo === "sin_plaza") {
+    const ultima = await SolicitudReembolso.findUltimaByBooking(booking.id);
+    if (ultima?.estado !== "aceptada") {
+      const solicitud = await SolicitudReembolso.create({
+        bookingId: booking.id,
+        socioId: booking.socio_id,
+        motivo: MOTIVO_PAGO_SIN_PLAZA,
+      });
+      await SolicitudReembolso.resolver(solicitud.id, {
+        estado: "aceptada",
+        adminId: null,
+        respuesta: MENSAJE_PAGO_SIN_PLAZA,
+        importe,
+        refundId: refund?.id || null,
+      });
+    }
+  }
+
+  registrarActividad({
+    userId: null,
+    accion: "cancelar",
+    entidadTipo: "pago",
+    entidadId: booking.id,
+    descripcion:
+      motivo === "duplicado"
+        ? `Devuelto automáticamente un segundo pago de la reserva ${booking.codigo_reserva} (${importe.toFixed(2)} €)`
+        : `Devuelto automáticamente el pago de la reserva ${booking.codigo_reserva}: llegó sin plaza disponible (${importe.toFixed(2)} €)`,
+    ipAddress: null,
+  });
+
+  logger.warn("Pago devuelto automáticamente", {
+    bookingId: booking.id,
+    motivo,
+    paymentIntent: pago.stripe_payment_intent_id,
+  });
+}
+
+/**
+ * Checkout caducado sin pagar: se cancela la reserva, salvo que el socio haya
+ * abierto otro intento de pago después (updated_at se renueva al reintentar)
  */
 async function handleCheckoutSessionExpired(session) {
   try {
     const bookingId = session.metadata?.booking_id;
     if (!bookingId) return;
 
-    const booking = await Booking.findById(bookingId);
-    if (!booking || booking.estado !== "esperando_pago") {
-      // Ya confirmada, cancelada o inexistente
-      return;
-    }
-
-    await Booking.cancel(bookingId, "Pago no completado a tiempo");
+    const result = await query(
+      `UPDATE bookings
+       SET estado = 'cancelada', fecha_cancelacion = NOW(),
+           motivo_cancelacion = 'Pago no completado a tiempo'
+       WHERE id = ? AND estado = 'esperando_pago'
+         AND COALESCE(updated_at, created_at) <= FROM_UNIXTIME(? + 60)`,
+      [bookingId, session.created],
+    );
 
     // No hay aforo que devolver: solo se descuenta al pagar
-
-    logger.info("Reserva cancelada por Checkout Session expirada:", {
-      bookingId,
-      sessionId: session.id,
-    });
+    if (result.affectedRows > 0) {
+      logger.info("Reserva cancelada por Checkout Session expirada:", {
+        bookingId,
+        sessionId: session.id,
+      });
+    }
   } catch (error) {
     logger.error("Error en handleCheckoutSessionExpired:", error);
     throw error;

@@ -244,8 +244,9 @@ class CronService {
   }
   
   /**
-   * Cada 15 min cancela las reservas esperando_pago de más de 40 min, por si
-   * no llega el webhook checkout.session.expired (Stripe las caduca a los 30)
+   * Cada 15 min cancela las reservas esperando_pago sin intento de pago en
+   * 40 min, por si no llega el webhook checkout.session.expired (Stripe las
+   * caduca a los 30). updated_at se renueva con cada "Pagar ahora".
    */
   static scheduleExpiredBookingsCleanup() {
     cron.schedule('*/15 * * * *', async () => {
@@ -254,17 +255,18 @@ class CronService {
           SELECT id
           FROM bookings
           WHERE estado = 'esperando_pago'
-            AND created_at < DATE_SUB(NOW(), INTERVAL 40 MINUTE)
+            AND GREATEST(created_at, COALESCE(updated_at, created_at)) < DATE_SUB(NOW(), INTERVAL 40 MINUTE)
         `);
 
         if (staleBookings.length === 0) return;
 
         for (const booking of staleBookings) {
+          // Solo si sigue esperando: el pago puede haber llegado entre medias
           await query(
-            `UPDATE bookings 
-             SET estado = 'cancelada', fecha_cancelacion = NOW(), 
+            `UPDATE bookings
+             SET estado = 'cancelada', fecha_cancelacion = NOW(),
                  motivo_cancelacion = 'Pago no completado a tiempo (limpieza automática)'
-             WHERE id = ?`,
+             WHERE id = ? AND estado = 'esperando_pago'`,
             [booking.id],
           );
           // No hay aforo que devolver: solo se descuenta al pagar

@@ -262,6 +262,36 @@ class Event {
   }
 
   // ¿Quedan entradas?
+  /**
+   * Plazas libres dentro de una transacción. Bloquea la fila del evento hasta
+   * el commit, así dos compras a la vez no pueden coger la misma plaza.
+   * Cuenta igual que findById: sin invitaciones ni reservas de admins.
+   */
+  static async plazasLibresParaCompra(conn, eventId) {
+    const [eventos] = await conn.execute(
+      `SELECT id, aforo_maximo, estado FROM events WHERE id = ? FOR UPDATE`,
+      [eventId],
+    );
+    if (eventos.length === 0) return null;
+
+    const [filas] = await conn.execute(
+      `SELECT COALESCE(SUM(b.numero_entradas), 0) AS reservadas
+       FROM bookings b
+       INNER JOIN socios s ON b.socio_id = s.id
+       INNER JOIN users ub ON s.user_id = ub.id
+       WHERE b.event_id = ?
+         AND b.estado IN ('confirmada', 'asistida', 'esperando_pago')
+         AND ub.role != 'admin'
+         AND b.es_invitacion = 0`,
+      [eventId],
+    );
+
+    return {
+      estado: eventos[0].estado,
+      libres: eventos[0].aforo_maximo - (parseInt(filas[0].reservadas) || 0),
+    };
+  }
+
   static async checkAvailability(eventId, numeroEntradas = 1) {
     try {
       const event = await this.findById(eventId);

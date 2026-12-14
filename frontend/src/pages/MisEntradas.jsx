@@ -56,6 +56,13 @@ const MARGEN_DEVOLUCION_MS = 60 * 60 * 1000;
 
 const esEntradaPagada = (booking) => Number(booking.precio_pagado) > 0;
 
+// Pagó cuando ya no quedaba plaza y se le devolvió solo: la reserva nunca
+// llegó a confirmarse, así que no tiene precio_pagado
+const esPagoSinPlaza = (booking) =>
+  booking.estado === "cancelada" &&
+  booking.reembolso_estado === "aceptada" &&
+  !esEntradaPagada(booking);
+
 const puedePedirDevolucion = (booking) => {
   if (booking.estado !== "confirmada" || !esEntradaPagada(booking)) return false;
   if (booking.reembolso_estado) return false;
@@ -85,6 +92,8 @@ const MisEntradas = () => {
   const [cameFromSuccessfulPayment] = useState(
     () => searchParams.get("pago") === "exitoso"
   );
+
+  const [pagoBookingId] = useState(() => searchParams.get("booking_id"));
 
   // ?ver={id} viene del email: se abre el QR de esa reserva
   const [verBookingId] = useState(() => searchParams.get("ver"));
@@ -130,7 +139,11 @@ const MisEntradas = () => {
 
   // Quita ?pago y ?ver de la URL
   useEffect(() => {
-    if (searchParams.get("pago") || searchParams.get("ver")) {
+    if (
+      searchParams.get("pago") ||
+      searchParams.get("ver") ||
+      searchParams.get("booking_id")
+    ) {
       setSearchParams({}, { replace: true });
     }
     // eslint-disable-next-line
@@ -210,7 +223,9 @@ const MisEntradas = () => {
       case "upcoming":
         filtered = filtered.filter(
           (b) =>
-            (b.estado === "confirmada" || b.estado === "esperando_pago") &&
+            (b.estado === "confirmada" ||
+              b.estado === "esperando_pago" ||
+              esPagoSinPlaza(b)) &&
             !esEventoFinalizado(b)
         );
         break;
@@ -441,7 +456,9 @@ const MisEntradas = () => {
     all: bookings.length,
     upcoming: bookings.filter(
       (b) =>
-        (b.estado === "confirmada" || b.estado === "esperando_pago") &&
+        (b.estado === "confirmada" ||
+          b.estado === "esperando_pago" ||
+          esPagoSinPlaza(b)) &&
         !esEventoFinalizado(b)
     ).length,
     past: bookings.filter(
@@ -514,6 +531,21 @@ const MisEntradas = () => {
             {error}
           </div>
         )}
+
+        {cameFromSuccessfulPayment &&
+          bookings
+            .filter(
+              (b) => String(b.id) === String(pagoBookingId) && esPagoSinPlaza(b)
+            )
+            .map((b) => (
+              <div
+                key={b.id}
+                role="status"
+                className="bg-yellow-500/20 border border-yellow-500 text-yellow-200 px-4 py-3 rounded-lg mb-8"
+              >
+                {b.reembolso_respuesta}
+              </div>
+            ))}
 
         {payError && (
           <div className="bg-red-500/20 border border-red-500 text-red-200 px-4 py-3 rounded-lg mb-8">
@@ -611,6 +643,12 @@ const MisEntradas = () => {
                             : ""}
                         </p>
                       )}
+
+                    {esPagoSinPlaza(booking) && booking.reembolso_respuesta && (
+                      <p className="mb-3 text-sm text-gray-400">
+                        {booking.reembolso_respuesta}
+                      </p>
+                    )}
 
                     <div className="flex gap-2">
                       {booking.estado === "confirmada" && (

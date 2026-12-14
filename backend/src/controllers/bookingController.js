@@ -129,11 +129,8 @@ export const createBooking = async (req, res) => {
       });
     }
 
-    // Cuenta también las reservas esperando_pago, para no vender de más
-    const available = await Event.checkAvailability(event_id, numero_entradas);
-
-    if (!available) {
-      // Sin plazas: lista de espera
+    // Sin plazas: lista de espera
+    const responderListaEspera = async () => {
       const inWaitingList = await Booking.checkWaitingList(socio.id, event_id);
 
       if (inWaitingList) {
@@ -153,14 +150,17 @@ export const createBooking = async (req, res) => {
 
       return res.status(200).json({
         success: true,
-        message:
-          "El aforo está completo. Has sido añadido a la lista de espera",
+        message: `El aforo está completo. Te hemos apuntado a la lista de espera (puesto ${waitingListEntry.position}).`,
         data: {
           waiting_list: true,
           position: waitingListEntry.position,
         },
       });
-    }
+    };
+
+    // Cuenta también las reservas esperando_pago, para no vender de más
+    const available = await Event.checkAvailability(event_id, numero_entradas);
+    if (!available) return responderListaEspera();
 
     // El precio vigente se fija en la reserva (precio_unitario, tier_id) para
     // que no cambie si entra otra tanda antes de pagar
@@ -171,6 +171,20 @@ export const createBooking = async (req, res) => {
     const esGratuito = !precioUnitario || precioUnitario <= 0;
 
     const booking = await transaction(async (conn) => {
+      // Se vuelve a mirar el aforo con el evento bloqueado: si dos socios
+      // compran la última plaza a la vez, el segundo espera y ya no la ve
+      const aforo = await Event.plazasLibresParaCompra(conn, event_id);
+      if (!aforo || aforo.libres < numero_entradas) return null;
+
+      // Con el evento bloqueado, un doble clic ya no crea dos reservas
+      const [previas] = await conn.execute(
+        `SELECT id FROM bookings
+         WHERE socio_id = ? AND event_id = ? AND estado IN ('confirmada', 'asistida', 'esperando_pago')
+         LIMIT 1`,
+        [socio.id, event_id],
+      );
+      if (previas.length > 0) return { duplicada: true };
+
       const codigo_acceso = `ACC-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
 
       const now = new Date();
@@ -217,6 +231,16 @@ export const createBooking = async (req, res) => {
       ]);
       return rows[0];
     });
+
+    // La última plaza se la llevó otra compra simultánea
+    if (!booking) return responderListaEspera();
+
+    if (booking.duplicada) {
+      return res.status(409).json({
+        success: false,
+        message: "Ya tienes una reserva para este evento",
+      });
+    }
 
     // Gratis: confirmar ya
     if (esGratuito) {
@@ -377,6 +401,13 @@ export const retryBookingPayment = async (req, res) => {
         cancelPath: '/mis-entradas',
         precioUnitario,
       });
+
+      // Los 30 min de pago cuentan desde este intento: la limpieza automática
+      // y la caducidad de la sesión anterior miran updated_at
+      await query(
+        `UPDATE bookings SET updated_at = NOW() WHERE id = ? AND estado = 'esperando_pago'`,
+        [booking.id],
+      );
 
       logger.info("Checkout Session de reintento creada:", {
         bookingId: booking.id,
