@@ -10,6 +10,7 @@ import AdminStats from "../../components/admin/AdminStats";
 import QuickActionCard from "../../components/admin/QuickActionCard";
 import Loader from "../../components/common/Loader";
 import AdminCard from "../../components/admin/AdminCard";
+import InvitarSocioModal from "../../components/admin/InvitarSocioModal";
 import {
   AlertCircle,
   Plus,
@@ -32,6 +33,7 @@ const AdminDashboard = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [showInviteModal, setShowInviteModal] = useState(false);
 
   useEffect(() => {
     fetchData();
@@ -202,11 +204,11 @@ const AdminDashboard = () => {
           />
 
           <QuickActionCard
-            title="Crear Socio Manual"
-            description="Registra un socio sin pago previo"
+            title="Invitar Socio"
+            description="Envía una invitación o una entrada con descuento"
             icon={UserPlus}
             iconColor="green"
-            path="/admin/socios/crear"
+            onClick={() => setShowInviteModal(true)}
           />
 
           <QuickActionCard
@@ -344,6 +346,11 @@ const AdminDashboard = () => {
           </div>
         </div>
       )}
+
+      <InvitarSocioModal
+        isOpen={showInviteModal}
+        onClose={() => setShowInviteModal(false)}
+      />
     </div>
   );
 };

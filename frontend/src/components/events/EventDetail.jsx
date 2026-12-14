@@ -1,7 +1,7 @@
 import { X, Calendar, MapPin, Clock, CheckCircle, AlertCircle } from "lucide-react";
 import { useAuth } from "../../hooks/useAuth";
 import { useNavigate } from "react-router-dom";
-import { createBooking, getMyBookings, retryBookingPayment } from "../../api/eventsApi";
+import { createBooking, getMyBookings, getMiDescuento, retryBookingPayment } from "../../api/eventsApi";
 import Button from "../common/Button";
 import { useState, useEffect, useRef } from "react";
 
@@ -30,6 +30,8 @@ const EventDetail = ({ event, isOpen, onClose }) => {
   const [existingBooking, setExistingBooking] = useState(null);
   const [checkingBooking, setCheckingBooking] = useState(false);
   const [bookingCheck, setBookingCheck] = useState(0);
+  // Precio especial que le ha enviado un admin
+  const [descuento, setDescuento] = useState(null);
 
   // Al volver de Stripe con "atrás" el navegador restaura la página tal cual
   useEffect(() => {
@@ -43,6 +45,7 @@ const EventDetail = ({ event, isOpen, onClose }) => {
   useEffect(() => {
     if (!isOpen || !event || !isAuthenticated) {
       setExistingBooking(null);
+      setDescuento(null);
       return;
     }
 
@@ -68,6 +71,10 @@ const EventDetail = ({ event, isOpen, onClose }) => {
           );
           setExistingBooking(found || null);
         }
+
+        const resultDescuento = await getMiDescuento(event.id, token);
+        if (cancelled) return;
+        setDescuento(resultDescuento.success ? resultDescuento.data : null);
       } catch (err) {
         console.error("Error comprobando reserva existente:", err);
       } finally {
@@ -111,6 +118,8 @@ const EventDetail = ({ event, isOpen, onClose }) => {
       day: "numeric",
     });
   };
+
+  const formatEuros = (valor) => `${Number(valor).toFixed(2).replace(".", ",")} €`;
 
   const isFull = entradas_disponibles <= 0;
   const canBook = !isFull && isAuthenticated && !existingBooking;
@@ -287,14 +296,31 @@ const EventDetail = ({ event, isOpen, onClose }) => {
                   <p className="text-gray-500 text-xs uppercase tracking-widest mb-1">
                     Donación
                   </p>
-                  <p className="text-primary-400 text-2xl font-light">
-                    {precio_socio}€
-                  </p>
+                  {descuento && !existingBooking ? (
+                    <p className="text-primary-400 text-2xl font-light">
+                      {formatEuros(descuento.precio)}
+                      <span className="text-gray-500 text-base line-through ml-3">
+                        {formatEuros(descuento.precio_normal)}
+                      </span>
+                    </p>
+                  ) : (
+                    <p className="text-primary-400 text-2xl font-light">
+                      {precio_socio}€
+                    </p>
+                  )}
                 </div>
               )}
 
               {/* Reservar */}
               <div className="md:mt-auto pt-2 flex flex-col gap-3">
+                {descuento && !existingBooking && !waitingListMessage && (
+                  <div
+                    role="status"
+                    className="bg-green-500/20 border border-green-500 text-green-200 px-4 py-3 text-sm"
+                  >
+                    Tienes un precio especial: <strong>{formatEuros(descuento.precio)}</strong> por entrada (precio normal {formatEuros(descuento.precio_normal)}).
+                  </div>
+                )}
                 {waitingListMessage && (
                   <div
                     role="status"

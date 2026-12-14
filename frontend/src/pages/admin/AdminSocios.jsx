@@ -15,7 +15,9 @@ import {
   UserMinus,
   Trash2,
   RotateCcw,
+  UserPlus,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import Loader from "../../components/common/Loader";
 import FilterBar from "../../components/UI/FilterBar";
 import SearchInput from "../../components/UI/SearchInput";
@@ -23,6 +25,7 @@ import Pagination from "../../components/UI/Pagination";
 import AdminCard from "../../components/admin/AdminCard";
 import PrivateImage from "../../components/common/PrivateImage";
 import EditarDatosSocio from "../../components/admin/EditarDatosSocio";
+import InvitarSocioModal from "../../components/admin/InvitarSocioModal";
 import { respuestasRegistro } from "../../utils/registroRespuestas";
 
 
@@ -62,6 +65,7 @@ const AdminSocios = () => {
   const [selectedSocio, setSelectedSocio] = useState(null);
   // Edición de datos verificados dentro del detalle
   const [editandoDatos, setEditandoDatos] = useState(false);
+  const [showInviteModal, setShowInviteModal] = useState(false);
   const [avisoDatos, setAvisoDatos] = useState("");
   const [roleSelections, setRoleSelections] = useState({});
 
@@ -286,6 +290,14 @@ const AdminSocios = () => {
               debounceMs={500}
             />
           </div>
+
+          <Link
+            to="/admin/socios/crear"
+            className="px-4 py-3 bg-primary-600 hover:bg-primary-700 text-white rounded-lg transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
+          >
+            <UserPlus size={18} />
+            Crear socio manual
+          </Link>
         </div>
       </div>
 
@@ -448,6 +460,14 @@ const AdminSocios = () => {
                   className="px-3 py-1.5 text-sm border border-primary-500/40 text-white rounded-lg hover:bg-[#262626] transition-colors sm:ml-auto"
                 >
                   Editar datos
+                </button>
+              )}
+              {!editandoDatos && selectedSocio.socio?.estado === "activo" && !selectedSocio.user?.email?.endsWith("@laclave.invalid") && (
+                <button
+                  onClick={() => setShowInviteModal(true)}
+                  className="px-3 py-1.5 text-sm bg-primary-600 hover:bg-primary-700 text-white rounded-lg transition-colors"
+                >
+                  Invitar a un evento
                 </button>
               )}
               <button
@@ -640,6 +660,22 @@ const AdminSocios = () => {
           </div>
         </div>
       )}
+
+      {/* Invitar al socio de la ficha */}
+      <InvitarSocioModal
+        isOpen={showInviteModal && Boolean(selectedSocio)}
+        onClose={() => setShowInviteModal(false)}
+        socio={
+          selectedSocio
+            ? {
+                id: selectedSocio.socio.id,
+                nombre: selectedSocio.user?.nombre,
+                apellidos: selectedSocio.user?.apellidos,
+                email: selectedSocio.user?.email,
+              }
+            : null
+        }
+      />
     </div>
   );
 };

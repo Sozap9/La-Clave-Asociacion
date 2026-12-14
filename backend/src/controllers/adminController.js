@@ -17,6 +17,8 @@ import { enviarDocumento, borrarDocumento } from "../utils/documentos.js";
 import crypto from "crypto";
 import { isValidSpanishDocument, claveEmail } from "../utils/validators.js";
 import { buscarPagoDeReserva } from "../services/reembolsoService.js";
+import DescuentoPersonal from "../models/DescuentoPersonal.js";
+import { inicioEvento } from "../utils/horaMadrid.js";
 
 // Socios cuyos datos se eliminaron: su email pasa a ser eliminado-{id}@laclave.invalid
 const DOMINIO_ELIMINADO = "@laclave.invalid";
@@ -2187,6 +2189,162 @@ export const sendBookingInvitation = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Error al enviar la invitación",
+    });
+  }
+};
+
+/**
+ * Entrada con descuento para un socio: no crea la reserva, le envía un precio
+ * especial que usa al comprar desde la web (una entrada, ocupa aforo).
+ * POST /api/admin/bookings/descuento
+ * Body: { socio_id, event_id, precio }
+ */
+export const sendDescuentoPersonal = async (req, res) => {
+  try {
+    const { socio_id, event_id, precio } = req.body;
+
+    const socio = await Socio.findById(socio_id);
+    if (!socio) {
+      return res.status(404).json({
+        success: false,
+        message: "Socio no encontrado",
+      });
+    }
+
+    const event = await Event.findById(event_id);
+    if (!event) {
+      return res.status(404).json({
+        success: false,
+        message: "Evento no encontrado",
+      });
+    }
+
+    if (event.estado !== "scheduled") {
+      return res.status(400).json({
+        success: false,
+        message: "Este evento no está disponible para enviar descuentos",
+      });
+    }
+
+    if (inicioEvento(event.fecha_evento, event.hora_evento) <= new Date()) {
+      return res.status(400).json({
+        success: false,
+        message: "El evento ya ha empezado: el descuento solo vale hasta el inicio",
+      });
+    }
+
+    const { precio: precioTanda } = await EventTicketTier.resolveActivePrice(
+      event_id,
+      event.precio_socio,
+    );
+    if (!(precioTanda > 0)) {
+      return res.status(400).json({
+        success: false,
+        message: "Este evento es gratuito: usa una invitación",
+      });
+    }
+
+    const precioDescuento = Math.round(Number(precio) * 100) / 100;
+    if (precioDescuento >= precioTanda) {
+      return res.status(400).json({
+        success: false,
+        message: `El precio con descuento tiene que ser menor que el precio actual (${precioTanda.toFixed(2).replace(".", ",")} €)`,
+      });
+    }
+
+    const existingBooking = await Booking.findBySocioAndEvent(socio.id, event_id);
+    if (existingBooking) {
+      return res.status(409).json({
+        success: false,
+        message: "Este socio ya tiene una reserva para este evento",
+      });
+    }
+
+    // Ocupa aforo: con el evento completo no podría comprarla
+    const hayPlaza = await Event.checkAvailability(event_id, 1);
+    if (!hayPlaza) {
+      return res.status(400).json({
+        success: false,
+        message: "El evento está completo: usa una invitación para que pueda entrar",
+      });
+    }
+
+    const descuento = await DescuentoPersonal.guardar({
+      socioId: socio.id,
+      eventId: event_id,
+      precio: precioDescuento,
+      creadoPor: req.user?.id || null,
+    });
+
+    const user = await User.findById(socio.user_id);
+    let emailEnviado = false;
+    if (user) {
+      const envio = await EmailService.sendDescuentoPersonal(
+        user,
+        event,
+        precioDescuento,
+        precioTanda,
+      );
+      emailEnviado = envio.success;
+    }
+
+    registrarActividad({
+      userId: req.user?.id || null,
+      accion: "invitar",
+      entidadTipo: "descuento",
+      entidadId: descuento?.id || null,
+      descripcion: `Descuento enviado al socio #${socio.id} para "${event.titulo}" (${precioDescuento.toFixed(2)} € en lugar de ${precioTanda.toFixed(2)} €)`,
+      ipAddress: getIpFromRequest(req),
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: emailEnviado
+        ? "Descuento enviado correctamente"
+        : "Descuento guardado, pero no se pudo enviar el email. El socio lo verá igualmente en la página del evento.",
+      data: descuento,
+    });
+  } catch (error) {
+    logger.error("Error en sendDescuentoPersonal:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Error al enviar el descuento",
+    });
+  }
+};
+
+/**
+ * Anular un descuento enviado y todavía sin usar
+ * DELETE /api/admin/descuentos/:id
+ */
+export const anularDescuentoPersonal = async (req, res) => {
+  try {
+    const anulado = await DescuentoPersonal.anular(req.params.id);
+    if (!anulado) {
+      return res.status(400).json({
+        success: false,
+        message: "Este descuento ya no se puede anular",
+      });
+    }
+
+    registrarActividad({
+      userId: req.user?.id || null,
+      accion: "cancelar",
+      entidadTipo: "descuento",
+      entidadId: Number(req.params.id),
+      descripcion: `Descuento #${req.params.id} anulado`,
+      ipAddress: getIpFromRequest(req),
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Descuento anulado",
+    });
+  } catch (error) {
+    logger.error("Error en anularDescuentoPersonal:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Error al anular el descuento",
     });
   }
 };

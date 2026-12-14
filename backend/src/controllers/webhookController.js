@@ -4,6 +4,7 @@ import { finEvento } from "../utils/horaMadrid.js";
 import Socio from "../models/Socio.js";
 import Booking from "../models/Booking.js";
 import SolicitudReembolso from "../models/SolicitudReembolso.js";
+import DescuentoPersonal from "../models/DescuentoPersonal.js";
 import Event from "../models/Event.js";
 import User from "../models/User.js";
 import EmailService from "../services/emailService.js";
@@ -199,6 +200,11 @@ async function handleCheckoutSessionCompleted(session) {
     }
 
     const { booking } = resultado;
+
+    await DescuentoPersonal.marcarUsado(bookingId).catch((error) =>
+      logger.error("No se pudo marcar el descuento como usado:", error),
+    );
+
     const event = await Event.findById(booking.event_id);
     const bookingWithQR = await Booking.findById(bookingId);
 

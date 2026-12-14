@@ -340,6 +340,118 @@ class EmailService {
     }
   }
 
+  // Entrada con descuento enviada por un admin: el socio la compra desde la web
+  static async sendDescuentoPersonal(user, event, precio, precioNormal) {
+    try {
+      const fechaEvento = new Date(event.fecha_evento).toLocaleDateString('es-ES', {
+        weekday: 'long',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric'
+      });
+      const euros = (valor) => `${Number(valor).toFixed(2).replace('.', ',')} €`;
+      const eventoUrl = `${process.env.FRONTEND_URL}/eventos?evento=${event.id}`;
+
+      const mailOptions = {
+        from: fromNoreply(),
+        to: user.email,
+        subject: `Entrada con descuento para ${event.titulo}`,
+        html: `
+          <!DOCTYPE html>
+          <html>
+          <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          </head>
+          <body style="margin:0;padding:0;font-family:Arial,sans-serif;background-color:#0a0a0a;">
+            <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#0a0a0a;">
+              <tr>
+                <td align="center" style="padding:40px 20px;">
+                  <table width="600" cellpadding="0" cellspacing="0" style="background-color:#111;border-radius:16px;overflow:hidden;border:1px solid #222;">
+
+                    <tr>
+                      <td style="background:linear-gradient(135deg,#D97706 0%,#FCD34D 100%);padding:28px 30px;text-align:center;">
+                        <p style="color:#FDE68A;margin:0 0 4px 0;font-size:12px;text-transform:uppercase;letter-spacing:2px;">La Clave 981</p>
+                        <h1 style="color:#ffffff;margin:0;font-size:26px;font-weight:bold;letter-spacing:1px;">ENTRADA CON DESCUENTO</h1>
+                      </td>
+                    </tr>
+
+                    <tr>
+                      <td style="padding:30px;color:#e5e5e5;">
+                        <p style="margin:0 0 8px 0;font-size:16px;line-height:1.6;">
+                          Hola <strong>${user.nombre}</strong>,
+                        </p>
+                        <p style="margin:0 0 24px 0;font-size:16px;line-height:1.6;">
+                          La Clave 981 te ha enviado un descuento para <strong style="color:#FCD34D;">${event.titulo}</strong>.
+                        </p>
+
+                        <div style="background-color:#1a1a1a;border:1px solid #2a2a2a;border-radius:10px;padding:20px;margin:0 0 24px 0;">
+                          <p style="margin:0 0 8px 0;font-size:14px;color:#aaa;">
+                            <strong style="color:#fff;">${fechaEvento}</strong> · <strong style="color:#fff;">${formatHora(event.hora_evento)}</strong> · <strong style="color:#fff;">${event.ubicacion || 'La Clave 981'}</strong>
+                          </p>
+                          <p style="margin:16px 0 0 0;font-size:14px;color:#aaa;">
+                            Tu precio:
+                            <strong style="color:#FCD34D;font-size:22px;">${euros(precio)}</strong>
+                            <span style="color:#666;text-decoration:line-through;margin-left:8px;">${euros(precioNormal)}</span>
+                          </p>
+                        </div>
+
+                        <p style="margin:0 0 24px 0;font-size:15px;line-height:1.6;color:#d1d5db;">
+                          Entra en la web con tu cuenta y compra la entrada desde la página del evento: el descuento se aplica automáticamente.
+                        </p>
+
+                        <div style="text-align:center;margin:0 0 24px 0;">
+                          <a href="${eventoUrl}"
+                            style="display:inline-block;background:#D97706;color:#fff;text-decoration:none;
+                            font-size:15px;font-weight:bold;padding:14px 32px;border-radius:8px;">
+                            Comprar mi entrada
+                          </a>
+                        </div>
+
+                        <div style="background:#2a2a2a;border-left:3px solid #D97706;border-radius:6px;padding:14px 16px;">
+                          <p style="margin:0;color:#9ca3af;font-size:13px;line-height:1.7;">
+                            El descuento es personal, vale hasta el inicio del evento y depende de que queden reservas disponibles.
+                          </p>
+                        </div>
+                      </td>
+                    </tr>
+
+                    <tr>
+                      <td style="background-color:#0a0a0a;padding:20px 30px;text-align:center;border-top:1px solid #1a1a1a;">
+                        <p style="margin:0 0 4px 0;color:#444;font-size:11px;">La Clave 981</p>
+                        <p style="margin:0;color:#444;font-size:11px;">
+                          © ${new Date().getFullYear()} La Clave Asociación. Todos los derechos reservados.
+                        </p>
+                      </td>
+                    </tr>
+
+                  </table>
+                </td>
+              </tr>
+            </table>
+          </body>
+          </html>
+        `
+      };
+
+      const info = await noreplyTransporter.sendMail(mailOptions);
+      logger.info('Email de entrada con descuento enviado', {
+        userId: user?.id,
+        eventId: event.id,
+        messageId: info.messageId
+      });
+
+      return { success: true, messageId: info.messageId };
+    } catch (error) {
+      logger.error('Error al enviar email de entrada con descuento:', {
+        error: error.message,
+        userId: user?.id,
+        eventId: event?.id
+      });
+      return { success: false, error: error.message };
+    }
+  }
+
   // Recordatorio de evento: se envía el mismo día a las 9:00 (cronService)
   static async sendEventReminder(booking, event, user) {
     try {

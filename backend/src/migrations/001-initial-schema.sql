@@ -1066,6 +1066,32 @@ CREATE TABLE `solicitudes_reembolso` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `descuentos_personales`
+--
+
+DROP TABLE IF EXISTS `descuentos_personales`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `descuentos_personales` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `socio_id` int NOT NULL,
+  `event_id` int NOT NULL,
+  `precio` decimal(10,2) NOT NULL,
+  `estado` enum('pendiente','usado','anulado') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pendiente',
+  `booking_id` int DEFAULT NULL,
+  `creado_por` int DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_socio_evento` (`socio_id`,`event_id`),
+  KEY `idx_event` (`event_id`),
+  KEY `idx_booking` (`booking_id`),
+  CONSTRAINT `descuentos_personales_socio_fk` FOREIGN KEY (`socio_id`) REFERENCES `socios` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `descuentos_personales_event_fk` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `users`
 --
 

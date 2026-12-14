@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Calendar } from "lucide-react";
 import { getAllEvents } from "../api/eventsApi";
 import EventCard from "../components/events/EventCard";
@@ -23,10 +24,23 @@ const Events = () => {
   });
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
+  // ?evento=ID (enlace del email de descuento) abre ese evento al cargar
+  const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
     fetchEvents();
   }, [filters]);
+
+  useEffect(() => {
+    const eventoId = Number(searchParams.get("evento"));
+    if (!eventoId || loading) return;
+    const encontrado = events.find((e) => e.id === eventoId);
+    if (encontrado) {
+      setSelectedEvent(encontrado);
+      setIsDetailOpen(true);
+    }
+    setSearchParams({}, { replace: true });
+  }, [events, loading]);
 
   const fetchEvents = async () => {
     setLoading(true);

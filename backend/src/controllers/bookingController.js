@@ -3,6 +3,7 @@ import Event from "../models/Event.js";
 import EventTicketTier from "../models/EventTicketTier.js";
 import Socio from "../models/Socio.js";
 import SolicitudReembolso from "../models/SolicitudReembolso.js";
+import DescuentoPersonal from "../models/DescuentoPersonal.js";
 import User from "../models/User.js";
 import EmailService from "../services/emailService.js";
 import { generateQRCodeBase64 } from "../utils/qrCodeGenerator.js";
@@ -28,7 +29,8 @@ export const createBooking = async (req, res) => {
     }
 
     const userId = req.user.id;
-    const { event_id, numero_entradas = 1 } = req.body;
+    const { event_id } = req.body;
+    let { numero_entradas = 1 } = req.body;
 
     if (!event_id) {
       return res.status(400).json({
@@ -159,14 +161,24 @@ export const createBooking = async (req, res) => {
       });
     };
 
+    // Descuento personal enviado por un admin: una sola entrada a ese precio
+    const descuento = await DescuentoPersonal.vigente(socio.id, event);
+    if (descuento) numero_entradas = 1;
+
     // Cuenta también las reservas esperando_pago, para no vender de más
     const available = await Event.checkAvailability(event_id, numero_entradas);
     if (!available) return responderListaEspera();
 
     // El precio vigente se fija en la reserva (precio_unitario, tier_id) para
     // que no cambie si entra otra tanda antes de pagar
-    const { precio: precioUnitario, tier_id: tierId } =
+    const { precio: precioTanda, tier_id: tierId } =
       await EventTicketTier.resolveActivePrice(event_id, event.precio_socio);
+
+    // Si la tanda vigente ya es igual o más barata, se cobra la tanda y el
+    // descuento queda sin usar
+    const aplicaDescuento =
+      Boolean(descuento) && Number(descuento.precio) < precioTanda;
+    const precioUnitario = aplicaDescuento ? Number(descuento.precio) : precioTanda;
 
     // Gratis: se confirma sin pasar por Stripe
     const esGratuito = !precioUnitario || precioUnitario <= 0;
@@ -205,6 +217,11 @@ export const createBooking = async (req, res) => {
       );
 
       const bookingId = result.insertId;
+
+      // Queda usado al confirmarse el pago (webhook)
+      if (aplicaDescuento) {
+        await DescuentoPersonal.vincularReserva(conn, descuento.id, bookingId);
+      }
 
       // El aforo público solo baja aquí si la reserva se confirma ya (gratis).
       // Las de pago lo descuentan en el webhook al pagarse. La sobreventa la
@@ -338,6 +355,47 @@ export const createBooking = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Error al crear reserva",
+    });
+  }
+};
+
+/**
+ * Descuento personal del socio para un evento (null si no tiene)
+ * GET /api/bookings/descuento/:eventId
+ */
+export const getMiDescuento = async (req, res) => {
+  try {
+    const socio = await Socio.findByUserId(req.user.id);
+    const event = await Event.findById(req.params.eventId);
+    if (!socio || !event || event.estado !== "scheduled") {
+      return res.status(200).json({ success: true, data: null });
+    }
+
+    const descuento = await DescuentoPersonal.vigente(socio.id, event);
+    if (!descuento) {
+      return res.status(200).json({ success: true, data: null });
+    }
+
+    const { precio: precioTanda } = await EventTicketTier.resolveActivePrice(
+      event.id,
+      event.precio_socio,
+    );
+    if (!(Number(descuento.precio) < precioTanda)) {
+      return res.status(200).json({ success: true, data: null });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        precio: Number(descuento.precio),
+        precio_normal: precioTanda,
+      },
+    });
+  } catch (error) {
+    logger.error("Error en getMiDescuento:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Error al consultar el descuento",
     });
   }
 };
@@ -692,6 +750,10 @@ export const getEventBookings = async (req, res) => {
     const { estado } = req.query;
 
     const bookings = await Booking.getByEvent(eventId, estado);
+    const descuentos = await DescuentoPersonal.listarPorEvento(eventId);
+    const descuentoPorReserva = new Map(
+      descuentos.filter((d) => d.booking_id).map((d) => [d.booking_id, d]),
+    );
 
     // Pagos de cada reserva
     const bookingsWithPayments = await Promise.all(
@@ -725,6 +787,9 @@ export const getEventBookings = async (req, res) => {
           pagos: payments,
           pago_estado: pagoTarjeta?.estado || null,
           importe_pagado: pagoTarjeta ? Number(pagoTarjeta.amount) : 0,
+          descuento_precio: descuentoPorReserva.has(booking.id)
+            ? Number(descuentoPorReserva.get(booking.id).precio)
+            : null,
         };
       }),
     );
@@ -732,6 +797,14 @@ export const getEventBookings = async (req, res) => {
     return res.status(200).json({
       success: true,
       data: bookingsWithPayments,
+      // Enviados y todavía sin comprar (ni con el pago a medias)
+      descuentos_pendientes: descuentos
+        .filter(
+          (d) =>
+            d.estado === "pendiente" &&
+            !bookings.some((b) => b.id === d.booking_id && b.estado === "esperando_pago"),
+        )
+        .map((d) => ({ ...d, precio: Number(d.precio) })),
     });
   } catch (error) {
     logger.error("Error en getEventBookings:", error);

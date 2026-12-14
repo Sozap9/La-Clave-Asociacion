@@ -5,6 +5,7 @@ import FilterBar from '../../components/UI/FilterBar';
 import SearchInput from '../../components/UI/SearchInput';
 import Pagination from '../../components/UI/Pagination';
 import { usePagination } from '../../hooks/usePagination';
+import InvitarSocioModal from '../../components/admin/InvitarSocioModal';
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -22,47 +23,15 @@ const AdminBookings = () => {
   const [filter, setFilter] = useState('all');
   const [selectedBooking, setSelectedBooking] = useState(null);
 
-  // Modal de invitación (entrada de 0 € para un socio)
+  // Descuentos enviados que el socio todavía no ha comprado
+  const [descuentosPendientes, setDescuentosPendientes] = useState([]);
+  const [anulandoDescuentoId, setAnulandoDescuentoId] = useState(null);
+
+  // Modal de invitación o entrada con descuento (componente compartido)
   const [showInviteModal, setShowInviteModal] = useState(false);
-  const [socioSearchTerm, setSocioSearchTerm] = useState('');
-  const [socioResults, setSocioResults] = useState([]);
-  const [loadingSocioSearch, setLoadingSocioSearch] = useState(false);
-  const [selectedSocioForInvite, setSelectedSocioForInvite] = useState(null);
-  const [inviteNumeroEntradas, setInviteNumeroEntradas] = useState(1);
-  const [inviteStatus, setInviteStatus] = useState('idle'); // idle | sending | success | error
-  const [inviteMessage, setInviteMessage] = useState('');
 
   useEffect(() => { fetchEvents(); }, []);
   useEffect(() => { if (selectedEvent) fetchBookings(selectedEvent.id); }, [selectedEvent]);
-
-  // Búsqueda de socio con debounce
-  useEffect(() => {
-    if (!showInviteModal || !socioSearchTerm.trim()) {
-      setSocioResults([]);
-      return;
-    }
-    const timer = setTimeout(async () => {
-      setLoadingSocioSearch(true);
-      try {
-        const token = localStorage.getItem('token');
-        const response = await fetch(`${API_URL}/admin/socios?search=${encodeURIComponent(socioSearchTerm)}`, {
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
-        const result = await response.json();
-        if (result.success) {
-          setSocioResults(result.data?.socios || []);
-        } else {
-          setSocioResults([]);
-        }
-      } catch (err) {
-        console.error('Error buscando socios:', err);
-        setSocioResults([]);
-      } finally {
-        setLoadingSocioSearch(false);
-      }
-    }, 350);
-    return () => clearTimeout(timer);
-  }, [socioSearchTerm, showInviteModal]);
 
   const fetchEvents = async () => {
     setLoadingEvents(true);
@@ -99,9 +68,11 @@ const AdminBookings = () => {
       const result = await response.json();
       if (result.success) {
         setBookings(result.data || []);
+        setDescuentosPendientes(result.descuentos_pendientes || []);
       } else {
         setError(result.message || 'Error al cargar reservas');
         setBookings([]);
+        setDescuentosPendientes([]);
       }
     } catch (err) {
       console.error('Error en fetchBookings:', err);
@@ -210,50 +181,38 @@ const AdminBookings = () => {
     setResendMessage('');
   };
 
-  const closeInviteModal = () => {
-    setShowInviteModal(false);
-    setSocioSearchTerm('');
-    setSocioResults([]);
-    setSelectedSocioForInvite(null);
-    setInviteNumeroEntradas(1);
-    setInviteStatus('idle');
-    setInviteMessage('');
-  };
-
-  const handleSendInvitation = async () => {
-    if (!selectedSocioForInvite || !selectedEvent) return;
-    setInviteStatus('sending');
+  const handleAnularDescuento = async (descuento) => {
+    if (!confirm(`¿Anular el descuento de ${descuento.socio_nombre} ${descuento.socio_apellidos}? Ya no podrá comprar la entrada a ese precio.`)) return;
+    setAnulandoDescuentoId(descuento.id);
     try {
       const token = localStorage.getItem('token');
-      const response = await fetch(`${API_URL}/admin/bookings/invitacion`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          socio_id: selectedSocioForInvite.id,
-          event_id: selectedEvent.id,
-          numero_entradas: inviteNumeroEntradas
-        })
+      const response = await fetch(`${API_URL}/admin/descuentos/${descuento.id}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}` }
       });
       const result = await response.json();
-      if (result.success) {
-        setInviteStatus('success');
-        setInviteMessage(result.message || 'Invitación enviada');
-        fetchBookings(selectedEvent.id);
-      } else {
-        setInviteStatus('error');
-        setInviteMessage(result.message || 'Error al enviar la invitación');
-      }
-    } catch (err) {
-      setInviteStatus('error');
-      setInviteMessage('Error de conexión');
+      if (!result.success) alert(result.message || 'Error al anular el descuento');
+      fetchBookings(selectedEvent.id);
+    } catch {
+      alert('Error de conexión');
+    } finally {
+      setAnulandoDescuentoId(null);
     }
   };
 
+  // Filtros por tipo de entrada, además de por estado
+  const FILTROS_TIPO = {
+    invitacion: (b) => Boolean(b.es_invitacion),
+    descuento: (b) => b.descuento_precio !== null && b.descuento_precio !== undefined,
+    reembolsada: (b) => b.pago_estado === 'reembolsado',
+  };
+
+  const formatEuros = (valor) => `${Number(valor).toFixed(2).replace('.', ',')} €`;
+
   const filteredBookings = Array.isArray(bookings) ? bookings.filter(booking => {
-    if (filter !== 'all' && booking.estado !== filter) return false;
+    if (FILTROS_TIPO[filter]) {
+      if (!FILTROS_TIPO[filter](booking)) return false;
+    } else if (filter !== 'all' && booking.estado !== filter) return false;
     if (search) {
       const searchLower = search.toLowerCase();
       return (
@@ -444,6 +403,9 @@ const AdminBookings = () => {
                 { value: 'confirmada',label: 'Confirmadas',count: bookings.filter(b => b.estado === 'confirmada').length },
                 { value: 'asistida',  label: 'Asistidas',  count: bookings.filter(b => b.estado === 'asistida').length },
                 { value: 'cancelada', label: 'Canceladas', count: bookings.filter(b => b.estado === 'cancelada').length },
+                { value: 'invitacion', label: 'Invitaciones', count: bookings.filter(FILTROS_TIPO.invitacion).length },
+                { value: 'descuento', label: 'Descuento', count: bookings.filter(FILTROS_TIPO.descuento).length + descuentosPendientes.length },
+                { value: 'reembolsada', label: 'Reembolsadas', count: bookings.filter(FILTROS_TIPO.reembolsada).length },
               ]}
               activeFilter={filter}
               onFilterChange={(value) => setFilter(value)}
@@ -486,13 +448,46 @@ const AdminBookings = () => {
         <Loader fullScreen />
       ) : (
         <>
-          {filteredBookings.length === 0 ? (
-            <div className="bg-[#1a1a1a] border border-[#262626] rounded-xl p-12 text-center">
-              <Ticket className="mx-auto mb-4 text-gray-600" size={48} />
-              <p className="text-gray-400 text-lg">
-                {search ? 'No se encontraron reservas con esos criterios' : 'No hay reservas en esta categoría'}
+          {filter === 'descuento' && descuentosPendientes.length > 0 && (
+            <div className="bg-[#1a1a1a] border border-[#262626] rounded-xl p-6 mb-4">
+              <h3 className="text-white font-bold mb-1">Descuentos enviados sin comprar</h3>
+              <p className="text-gray-500 text-sm mb-4">
+                El socio todavía no ha comprado la entrada. Valen hasta el inicio del evento.
               </p>
+              <div className="space-y-2">
+                {descuentosPendientes.map((d) => (
+                  <div key={d.id} className="bg-[#0a0a0a] border border-[#262626] rounded-lg p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div>
+                      <p className="text-white text-sm font-semibold">{d.socio_nombre} {d.socio_apellidos}</p>
+                      <p className="text-gray-500 text-xs">{d.socio_email} • Enviado el {formatDate(d.created_at)}</p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="px-3 py-1 rounded-full text-xs font-medium bg-yellow-500/20 text-yellow-300 border border-yellow-500/30">
+                        {formatEuros(d.precio)}
+                      </span>
+                      <button
+                        onClick={() => handleAnularDescuento(d)}
+                        disabled={anulandoDescuentoId === d.id}
+                        className="px-3 py-1.5 bg-[#262626] hover:bg-[#333333] disabled:opacity-50 text-white rounded-lg text-sm transition-colors"
+                      >
+                        {anulandoDescuentoId === d.id ? 'Anulando...' : 'Anular'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
+          )}
+
+          {filteredBookings.length === 0 ? (
+            !(filter === 'descuento' && descuentosPendientes.length > 0 && !search) && (
+              <div className="bg-[#1a1a1a] border border-[#262626] rounded-xl p-12 text-center">
+                <Ticket className="mx-auto mb-4 text-gray-600" size={48} />
+                <p className="text-gray-400 text-lg">
+                  {search ? 'No se encontraron reservas con esos criterios' : 'No hay reservas en esta categoría'}
+                </p>
+              </div>
+            )
           ) : (
             <div className="space-y-4">
               {paginatedBookings.map((booking) => (
@@ -514,7 +509,18 @@ const AdminBookings = () => {
                         </div>
                         <div>
                           <p className="text-gray-500 text-xs mb-1">Estado</p>
-                          <span className={`px-3 py-1 rounded-full text-xs font-medium ${getEstadoBadge(booking.estado)}`}>{booking.estado}</span>
+                          <div className="flex flex-wrap gap-1.5">
+                            <span className={`px-3 py-1 rounded-full text-xs font-medium ${getEstadoBadge(booking.estado)}`}>{booking.estado}</span>
+                            {Boolean(booking.es_invitacion) && (
+                              <span className="px-3 py-1 rounded-full text-xs font-medium bg-purple-500/20 text-purple-300 border border-purple-500/30">Invitación</span>
+                            )}
+                            {FILTROS_TIPO.descuento(booking) && (
+                              <span className="px-3 py-1 rounded-full text-xs font-medium bg-yellow-500/20 text-yellow-300 border border-yellow-500/30">Descuento {formatEuros(booking.descuento_precio)}</span>
+                            )}
+                            {FILTROS_TIPO.reembolsada(booking) && (
+                              <span className="px-3 py-1 rounded-full text-xs font-medium bg-gray-500/20 text-gray-300 border border-gray-500/30">Reembolsada</span>
+                            )}
+                          </div>
                         </div>
                         <div>
                           <p className="text-gray-500 text-xs mb-1">Entradas</p>
@@ -784,149 +790,14 @@ const AdminBookings = () => {
           </div>
         </div>
       )}
+
       {/* Invitar a un socio */}
-      {showInviteModal && (
-        <div
-          className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4"
-          onClick={() => inviteStatus !== 'sending' && closeInviteModal()}
-        >
-          <div
-            className="bg-[#1a1a1a] border border-[#262626] rounded-xl p-8 max-w-md w-full"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {(inviteStatus === 'idle') && (
-              <>
-                <h2 className="text-xl font-bold text-white mb-2">Invitar socio</h2>
-                <p className="text-gray-400 text-sm mb-6">
-                  Envía una entrada gratuita para <span className="text-white font-semibold">{selectedEvent?.titulo}</span>, con QR válido para el check-in, igual que una reserva normal.
-                </p>
-
-                {!selectedSocioForInvite ? (
-                  <>
-                    <label className="text-gray-400 text-sm mb-2 block">Buscar socio</label>
-                    <input
-                      type="text"
-                      value={socioSearchTerm}
-                      onChange={(e) => setSocioSearchTerm(e.target.value)}
-                      placeholder="Nombre, email o número de socio..."
-                      className="input w-full mb-3"
-                      autoFocus
-                    />
-                    <div className="max-h-64 overflow-y-auto space-y-2">
-                      {loadingSocioSearch && (
-                        <p className="text-gray-500 text-sm text-center py-4">Buscando...</p>
-                      )}
-                      {!loadingSocioSearch && socioSearchTerm.trim() && socioResults.length === 0 && (
-                        <p className="text-gray-500 text-sm text-center py-4">Sin resultados</p>
-                      )}
-                      {socioResults.map((socio) => (
-                        <button
-                          key={socio.id}
-                          onClick={() => setSelectedSocioForInvite(socio)}
-                          className="w-full bg-[#0a0a0a] border border-[#262626] hover:border-primary-500/50 rounded-lg p-3 text-left transition-colors"
-                        >
-                          <p className="text-white text-sm font-semibold">{socio.nombre} {socio.apellidos}</p>
-                          <p className="text-gray-500 text-xs">{socio.email} {socio.numero_socio ? `• ${socio.numero_socio}` : ''}</p>
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="bg-[#0a0a0a] border border-primary-500/50 rounded-lg p-4 mb-4 flex items-start justify-between gap-3">
-                      <div>
-                        <p className="text-white font-semibold">{selectedSocioForInvite.nombre} {selectedSocioForInvite.apellidos}</p>
-                        <p className="text-gray-500 text-sm">{selectedSocioForInvite.email}</p>
-                      </div>
-                      <button
-                        onClick={() => setSelectedSocioForInvite(null)}
-                        className="text-gray-400 hover:text-white text-sm whitespace-nowrap"
-                      >
-                        Cambiar
-                      </button>
-                    </div>
-
-                    <label className="text-gray-400 text-sm mb-2 block">Número de entradas</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={10}
-                      value={inviteNumeroEntradas}
-                      onChange={(e) => setInviteNumeroEntradas(Math.max(1, Math.min(10, parseInt(e.target.value) || 1)))}
-                      className="input w-full mb-6"
-                    />
-
-                    <div className="flex gap-3">
-                      <button
-                        onClick={closeInviteModal}
-                        className="flex-1 px-4 py-2 bg-[#262626] hover:bg-[#333333] text-white rounded-lg transition-colors"
-                      >
-                        Cancelar
-                      </button>
-                      <button
-                        onClick={handleSendInvitation}
-                        className="flex-1 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg transition-colors"
-                      >
-                        Enviar invitación
-                      </button>
-                    </div>
-                  </>
-                )}
-
-                {!selectedSocioForInvite && (
-                  <button
-                    onClick={closeInviteModal}
-                    className="w-full mt-4 px-4 py-2 bg-[#262626] hover:bg-[#333333] text-white rounded-lg transition-colors"
-                  >
-                    Cancelar
-                  </button>
-                )}
-              </>
-            )}
-
-            {inviteStatus === 'sending' && (
-              <div className="py-6 text-center">
-                <Loader size="md" />
-                <p className="text-gray-400 text-sm mt-4">Creando invitación y enviando email...</p>
-              </div>
-            )}
-
-            {inviteStatus === 'success' && (
-              <div className="text-center">
-                <p className="text-green-400 text-lg font-semibold mb-2">Invitación enviada</p>
-                <p className="text-gray-400 text-sm mb-6">{inviteMessage}</p>
-                <button
-                  onClick={closeInviteModal}
-                  className="w-full px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg transition-colors"
-                >
-                  Cerrar
-                </button>
-              </div>
-            )}
-
-            {inviteStatus === 'error' && (
-              <div className="text-center">
-                <p className="text-red-400 text-lg font-semibold mb-2">No se pudo enviar</p>
-                <p className="text-gray-400 text-sm mb-6">{inviteMessage}</p>
-                <div className="flex gap-3">
-                  <button
-                    onClick={closeInviteModal}
-                    className="flex-1 px-4 py-2 bg-[#262626] hover:bg-[#333333] text-white rounded-lg transition-colors"
-                  >
-                    Cerrar
-                  </button>
-                  <button
-                    onClick={() => setInviteStatus('idle')}
-                    className="flex-1 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg transition-colors"
-                  >
-                    Volver a intentar
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      <InvitarSocioModal
+        isOpen={showInviteModal}
+        onClose={() => setShowInviteModal(false)}
+        event={selectedEvent}
+        onSent={() => fetchBookings(selectedEvent.id)}
+      />
     </div>
   );
 };

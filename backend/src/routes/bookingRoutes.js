@@ -6,12 +6,13 @@ import {
   cancelBooking,
   getMyBookingStats,
   retryBookingPayment,
-  getBookingQRImage
+  getBookingQRImage,
+  getMiDescuento
 } from '../controllers/bookingController.js';
 import { solicitarReembolso } from '../controllers/reembolsoController.js';
 import { authenticate } from '../middleware/authMiddleware.js';
 import { isSocio } from '../middleware/roleMiddleware.js';
-import { body } from 'express-validator';
+import { body, param } from 'express-validator';
 import {
   createBookingValidator,
   bookingIdValidator,
@@ -40,6 +41,15 @@ router.post(
 router.get('/me', isSocio, getMyBookings);
 
 router.get('/me/stats', isSocio, getMyBookingStats);
+
+// Precio especial que un admin le haya enviado al socio para ese evento
+router.get(
+  '/descuento/:eventId',
+  isSocio,
+  param('eventId').isInt({ min: 1 }).withMessage('ID de evento no válido').toInt(),
+  handleValidationErrors,
+  getMiDescuento
+);
 
 router.get(
   '/:id',

@@ -30,6 +30,8 @@ import {
   getBookingDetails,
   cancelBookingAdmin,
   sendBookingInvitation,
+  sendDescuentoPersonal,
+  anularDescuentoPersonal,
   getBookingsStats,
   resendBookingTicket,
 
@@ -346,6 +348,23 @@ router.post(
   body("numero_entradas").optional().isInt({ min: 1, max: 10 }).withMessage("numero_entradas debe ser un número entre 1 y 10").toInt(),
   handleValidationErrors,
   sendBookingInvitation,
+);
+
+router.post(
+  "/bookings/descuento",
+  adminStrictLimiter,
+  body("socio_id").isInt({ min: 1 }).withMessage("socio_id debe ser un número entero positivo").toInt(),
+  body("event_id").isInt({ min: 1 }).withMessage("event_id debe ser un número entero positivo").toInt(),
+  body("precio").isFloat({ min: 0.5 }).withMessage("El precio con descuento tiene que ser de al menos 0,50 €").toFloat(),
+  handleValidationErrors,
+  sendDescuentoPersonal,
+);
+
+router.delete(
+  "/descuentos/:id",
+  idParamValidator,
+  handleValidationErrors,
+  anularDescuentoPersonal,
 );
 
 router.post(

@@ -62,6 +62,22 @@ export const createBooking = async (eventId, token) => {
   }
 };
 
+// Precio especial del socio para un evento (data null si no tiene)
+export const getMiDescuento = async (eventId, token) => {
+  try {
+    const response = await fetch(`${API_URL}/bookings/descuento/${eventId}`, {
+      headers: {
+        'Authorization': `Bearer ${token}`
+      }
+    });
+    const data = await response.json();
+    return { ...data, status: response.status };
+  } catch (error) {
+    console.error('Error al obtener el descuento:', error);
+    throw error;
+  }
+};
+
 // Mis reservas
 export const getMyBookings = async (token, estado = null) => {
   try {
