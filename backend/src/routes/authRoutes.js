@@ -7,18 +7,15 @@ import {
   refreshToken,
   logout,
   checkEmail,
-  registerAdmin,
   forgotPassword,
   resetPassword
 } from '../controllers/authController.js';
 import { confirmarCambioEmail } from '../controllers/emailCambioController.js';
 import { authenticate } from '../middleware/authMiddleware.js';
-import { validateAdminSecret } from '../middleware/adminSecretMiddleware.js';
 import {
   loginLimiter,
   registroLimiter,
-  recuperacionLimiter,
-  strictLimiter
+  recuperacionLimiter
 } from '../middleware/rateLimiter.js';
 import {
   registerBasicValidator,
@@ -33,13 +30,6 @@ import { body } from 'express-validator';
 const router = express.Router();
 
 // Públicas
-
-router.post(
-  '/register/admin',
-  strictLimiter,
-  validateAdminSecret,
-  registerAdmin
-);
 
 router.post(
   '/register/basic',

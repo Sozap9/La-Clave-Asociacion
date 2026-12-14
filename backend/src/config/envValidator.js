@@ -29,6 +29,7 @@ const optionalEnvVars = [
   'EMAIL_SUPPORT',
   'EMAIL_ADMIN',
   'ADMIN_NOTIFICATION_EMAILS',
+  'ADMIN_PRINCIPAL_EMAIL',
   // App
   'MAX_FILE_SIZE',
   'UPLOAD_PATH',
@@ -80,6 +81,12 @@ export const validateEnv = () => {
 
   if (!process.env.STRIPE_WEBHOOK_SECRET) {
     warnings.push('STRIPE_WEBHOOK_SECRET — los webhooks de Stripe no se procesarán');
+  }
+
+  if (!process.env.ADMIN_PRINCIPAL_EMAIL) {
+    warnings.push(
+      'ADMIN_PRINCIPAL_EMAIL no configurado — nadie podrá cambiar el rol de los usuarios desde el panel'
+    );
   }
 
   if (warnings.length > 0 && process.env.NODE_ENV !== 'test') {

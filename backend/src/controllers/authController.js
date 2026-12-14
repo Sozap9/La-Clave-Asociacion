@@ -5,7 +5,6 @@ import {
   isValidSpanishDocument,
   isValidPhone,
   isOldEnough,
-  isStrongPassword,
   sanitizeString
 } from '../utils/validators.js';
 import logger from '../config/logger.js';
@@ -219,95 +218,6 @@ export const checkEmail = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Error al verificar email'
-    });
-  }
-};
-
-/**
- * Registro de administrador (validateAdminSecret comprueba adminSecret antes)
- * POST /api/auth/register/admin
- */
-export const registerAdmin = async (req, res) => {
-  try {
-    const { 
-      email, 
-      password, 
-      nombre, 
-      apellidos,
-      telefono,
-      fecha_nacimiento,
-      dni
-    } = req.body;
-
-    if (!email || !password || !nombre || !apellidos) {
-      return res.status(400).json({
-        success: false,
-        message: 'Faltan campos obligatorios: email, password, nombre, apellidos'
-      });
-    }
-
-    if (!isValidEmail(email)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Email inválido'
-      });
-    }
-
-    if (!isStrongPassword(password)) {
-      return res.status(400).json({
-        success: false,
-        message: 'La contraseña debe tener mínimo 8 caracteres, una mayúscula, una minúscula y un número'
-      });
-    }
-
-    const emailExists = await User.emailExists(email);
-    if (emailExists) {
-      return res.status(409).json({
-        success: false,
-        message: 'El email ya está registrado'
-      });
-    }
-
-    const ip_registro = req.ip || req.connection.remoteAddress;
-
-    // mysql2 no acepta undefined: los opcionales van como null
-    const userData = {
-      email: email.toLowerCase().trim(),
-      password,
-      nombre: sanitizeString(nombre),
-      apellidos: sanitizeString(apellidos),
-      telefono: telefono ? telefono.replace(/\s/g, '') : null,
-      fecha_nacimiento: fecha_nacimiento || null,
-      dni: dni ? dni.toUpperCase() : null,
-      role: 'admin',
-      idioma_preferido: 'es',
-      ip_registro
-    };
-
-    const user = await User.create(userData);
-
-    // Respuesta sin datos sensibles
-    const sanitizedUser = User.sanitizeUser(user);
-
-    logger.info('Administrador registrado exitosamente', {
-      userId: user.id,
-      ip: req.ip
-    });
-
-    return res.status(201).json({
-      success: true,
-      message: 'Administrador registrado exitosamente',
-      data: {
-        user: sanitizedUser
-      }
-    });
-
-  } catch (error) {
-    logger.error('Error en registerAdmin:', error);
-    return res.status(500).json({
-      success: false,
-      message: 'Error al registrar administrador',
-      error: process.env.NODE_ENV === 'development' ? error.message : undefined
     });
   }
 };
@@ -571,7 +481,6 @@ export default {
   refreshToken,
   logout,
   checkEmail,
-  registerAdmin,
   forgotPassword,
   resetPassword
 };

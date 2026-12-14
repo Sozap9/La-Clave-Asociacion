@@ -15,7 +15,7 @@ import logger from "../config/logger.js";
 import { registrarActividad, getIpFromRequest } from "../utils/activityLogger.js";
 import { enviarDocumento, borrarDocumento } from "../utils/documentos.js";
 import crypto from "crypto";
-import { isValidSpanishDocument } from "../utils/validators.js";
+import { isValidSpanishDocument, claveEmail } from "../utils/validators.js";
 
 // Socios cuyos datos se eliminaron: su email pasa a ser eliminado-{id}@laclave.invalid
 const DOMINIO_ELIMINADO = "@laclave.invalid";
@@ -3467,8 +3467,16 @@ export const updateUserRole = async (req, res) => {
 
     // Solo la cuenta de administrador principal (ADMIN_PRINCIPAL_EMAIL) cambia
     // roles; otros admins no. Sin la variable, no lo puede hacer nadie.
-    const emailPrincipal = (process.env.ADMIN_PRINCIPAL_EMAIL || "").trim().toLowerCase();
-    if (!emailPrincipal || (req.user.email || "").toLowerCase() !== emailPrincipal) {
+    const emailPrincipal = process.env.ADMIN_PRINCIPAL_EMAIL || "";
+    if (!emailPrincipal.trim()) {
+      logger.warn("Cambio de rol bloqueado: falta ADMIN_PRINCIPAL_EMAIL en el servidor");
+      return res.status(403).json({
+        success: false,
+        message:
+          "El cambio de rol no está configurado en el servidor: falta indicar la cuenta de administrador principal (ADMIN_PRINCIPAL_EMAIL)",
+      });
+    }
+    if (claveEmail(req.user.email) !== claveEmail(emailPrincipal)) {
       return res.status(403).json({
         success: false,
         message: "Solo la cuenta de administrador principal puede cambiar roles",
