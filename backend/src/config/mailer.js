@@ -57,6 +57,14 @@ const createBrevoApiTransporter = (label) => ({
       htmlContent: mailOptions.html,
     };
 
+    // Adjuntos en base64 ({ name, content })
+    if (mailOptions.attachments?.length) {
+      body.attachment = mailOptions.attachments.map((adjunto) => ({
+        name: adjunto.name,
+        content: adjunto.content,
+      }));
+    }
+
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
 

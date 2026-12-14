@@ -225,7 +225,8 @@ class User {
   static async updatePassword(id, newPassword) {
     try {
       const password_hash = await bcrypt.hash(newPassword, 10);
-      const sql = "UPDATE users SET password_hash = ? WHERE id = ?";
+      // Sube la versión de sesión: se cierran las sesiones abiertas
+      const sql = "UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?";
       await query(sql, [password_hash, id]);
       return true;
     } catch (error) {
@@ -410,6 +411,7 @@ class User {
       password_reset_expires,
       email_cambio_token,
       email_cambio_expira,
+      token_version,
       ...sanitizedUser
     } = user;
 

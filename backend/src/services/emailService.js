@@ -14,6 +14,16 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// Lo que escribe la gente (formularios, nombres) se escapa: así no puede
+// meter HTML ni enlaces en los emails
+const escapar = (texto = '') =>
+  String(texto ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 // "17:00:00" → "17:00"
 const formatHora = (horaEvento) => {
   if (!horaEvento) return '';
@@ -32,14 +42,14 @@ const formatMotivacionAsQA = (motivacion, accentColor = '#f59e0b') => {
     .map((bloque) => {
       const idx = bloque.indexOf('?');
       if (idx === -1) {
-        return `<p style="margin:10px 0 0 0;font-size:14px;color:#e5e5e5;">${bloque}</p>`;
+        return `<p style="margin:10px 0 0 0;font-size:14px;color:#e5e5e5;">${escapar(bloque)}</p>`;
       }
       const pregunta = bloque.slice(0, idx + 1).trim();
       const respuesta = bloque.slice(idx + 1).trim();
       return `
         <p style="margin:10px 0 0 0;font-size:14px;">
-          <strong style="color:${accentColor};">${pregunta}</strong><br>
-          <span style="color:#e5e5e5;">${respuesta}</span>
+          <strong style="color:${accentColor};">${escapar(pregunta)}</strong><br>
+          <span style="color:#e5e5e5;">${escapar(respuesta)}</span>
         </p>
       `;
     })
@@ -79,7 +89,7 @@ class EmailService {
                     <tr>
                       <td style="padding: 40px 30px; color: #e5e5e5;">
                         <h2 style="color: #F59E0B; margin: 0 0 20px 0; font-size: 24px;">
-                          ¡Hola ${user.nombre}!
+                          ¡Hola ${escapar(user.nombre)}!
                         </h2>
                         
                         <p style="line-height: 1.6; margin: 0 0 20px 0; font-size: 16px;">
@@ -91,7 +101,7 @@ class EmailService {
                             Detalles de tu cuenta:
                           </p>
                           <p style="margin: 5px 0; font-size: 14px;">
-                            <strong style="color: #F59E0B;">Email:</strong> ${user.email}
+                            <strong style="color: #F59E0B;">Email:</strong> ${escapar(user.email)}
                           </p>
                         </div>
                         
@@ -172,7 +182,15 @@ class EmailService {
       // rota en caché.
       const qrUrl = `${backendUrl}/api/bookings/qr/${booking.id}/${booking.codigo_acceso}.png?v=${Date.now()}`;
 
+      // El QR también va adjunto: se ve aunque el correo no cargue la imagen
+      const qrBase64 = booking.qr_code_url?.startsWith('data:image/png;base64,')
+        ? booking.qr_code_url.replace(/^data:image\/png;base64,/, '')
+        : null;
+
       const mailOptions = {
+        ...(qrBase64 && {
+          attachments: [{ name: `entrada-${booking.codigo_reserva}.png`, content: qrBase64 }],
+        }),
         from: fromNoreply(),
         to: user.email,
         subject: `${tipoEntradaLabel} confirmada — ${event.titulo}`,
@@ -256,7 +274,7 @@ class EmailService {
                             <td style="padding-left:24px;vertical-align:middle;color:#e5e5e5;">
                               <p style="margin:0 0 4px 0;color:#666;font-size:11px;text-transform:uppercase;letter-spacing:1px;">Titular</p>
                               <p style="margin:0 0 16px 0;font-size:18px;font-weight:bold;color:#fff;">
-                                ${user.nombre} ${user.apellidos || ''}
+                                ${escapar(user.nombre)} ${escapar(user.apellidos)}
                               </p>
                               <p style="margin:0 0 4px 0;color:#666;font-size:11px;text-transform:uppercase;letter-spacing:1px;">Código de ${esInvitacion ? 'invitación' : 'reserva'}</p>
                               <p style="margin:0 0 16px 0;font-size:16px;font-weight:bold;color:#FCD34D;font-family:monospace;letter-spacing:2px;">
@@ -325,7 +343,7 @@ class EmailService {
         bookingId: booking.id,
         messageId: info.messageId,
         hasCartel: !!cartelUrl,
-        qrUrl
+        qrHost: new URL(qrUrl).host
       });
       
       return { success: true, messageId: info.messageId };
@@ -379,7 +397,7 @@ class EmailService {
                     <tr>
                       <td style="padding:30px;color:#e5e5e5;">
                         <p style="margin:0 0 8px 0;font-size:16px;line-height:1.6;">
-                          Hola <strong>${user.nombre}</strong>,
+                          Hola <strong>${escapar(user.nombre)}</strong>,
                         </p>
                         <p style="margin:0 0 24px 0;font-size:16px;line-height:1.6;">
                           La Clave 981 te ha enviado un descuento para <strong style="color:#FCD34D;">${event.titulo}</strong>.
@@ -498,7 +516,7 @@ class EmailService {
                     <tr>
                       <td style="padding:30px;color:#e5e5e5;">
                         <p style="margin:0 0 8px 0;font-size:16px;line-height:1.6;">
-                          Hola <strong>${user.nombre}</strong>,
+                          Hola <strong>${escapar(user.nombre)}</strong>,
                         </p>
                         <p style="margin:0 0 24px 0;font-size:16px;line-height:1.6;">
                           Se ha liberado una plaza para <strong style="color:#FCD34D;">${event.titulo}</strong> y es tu turno en la lista de espera.
@@ -598,7 +616,7 @@ class EmailService {
                     <tr>
                       <td style="padding: 40px 30px; color: #e5e5e5;">
                         <p style="line-height: 1.6; margin: 0 0 30px 0; font-size: 16px;">
-                          Hola <strong>${user.nombre}</strong>, te recordamos que hoy tienes el evento:
+                          Hola <strong>${escapar(user.nombre)}</strong>, te recordamos que hoy tienes el evento:
                         </p>
                         
                         <div style="background-color: #2a2a2a; padding: 25px; border-radius: 8px; margin: 30px 0;">
@@ -723,7 +741,7 @@ class EmailService {
                     <tr>
                       <td style="padding: 40px 30px; color: #e5e5e5;">
                         <p style="line-height: 1.6; margin: 0 0 30px 0; font-size: 16px;">
-                          Hola <strong>${user.nombre}</strong>, tenemos un nuevo evento que no te puedes perder:
+                          Hola <strong>${escapar(user.nombre)}</strong>, tenemos un nuevo evento que no te puedes perder:
                         </p>
                         
                         <div style="background-color: #2a2a2a; padding: 25px; border-radius: 8px; margin: 30px 0;">
@@ -865,7 +883,7 @@ class EmailService {
                     <tr>
                       <td style="padding: 40px 30px; color: #e5e5e5;">
                         <p style="line-height: 1.6; margin: 0 0 30px 0; font-size: 16px;">
-                          Hola <strong>${user.nombre}</strong>, estos son los eventos programados para ${monthName} ${year}:
+                          Hola <strong>${escapar(user.nombre)}</strong>, estos son los eventos programados para ${monthName} ${year}:
                         </p>
                         
                         ${eventsHTML}
@@ -951,7 +969,7 @@ class EmailService {
                     <tr>
                       <td style="padding: 40px 30px; color: #e5e5e5;">
                         <p style="line-height: 1.6; margin: 0 0 20px 0; font-size: 16px;">
-                          Hola <strong>${user.nombre} ${user.apellidos}</strong>,
+                          Hola <strong>${escapar(user.nombre)} ${escapar(user.apellidos)}</strong>,
                         </p>
                         
                         <p style="line-height: 1.6; margin: 0 0 20px 0; font-size: 16px;">
@@ -1049,15 +1067,15 @@ class EmailService {
                   </tr>
                   <tr>
                     <td style="padding:40px 30px;color:#e5e5e5;">
-                      <h2 style="color:#F59E0B;margin:0 0 20px 0;">¡Hola ${solicitud.nombre}!</h2>
+                      <h2 style="color:#F59E0B;margin:0 0 20px 0;">¡Hola ${escapar(solicitud.nombre)}!</h2>
                       <p style="line-height:1.6;font-size:16px;margin:0 0 20px 0;">
                         Hemos recibido tu solicitud para unirte a <strong>La Clave Asociación</strong>. 
                         Nuestro equipo la revisará en los próximos días y te notificaremos por email con la resolución.
                       </p>
                       <div style="background-color:#2a2a2a;border-left:4px solid #F59E0B;padding:20px;margin:30px 0;border-radius:4px;">
                         <p style="margin:0 0 10px 0;color:#FBBF24;font-weight:bold;"> Datos de tu solicitud:</p>
-                        <p style="margin:5px 0;font-size:14px;"><strong style="color:#F59E0B;">Nombre:</strong> ${solicitud.nombre} ${solicitud.apellidos}</p>
-                        <p style="margin:5px 0;font-size:14px;"><strong style="color:#F59E0B;">Email:</strong> ${solicitud.email}</p>
+                        <p style="margin:5px 0;font-size:14px;"><strong style="color:#F59E0B;">Nombre:</strong> ${escapar(solicitud.nombre)} ${escapar(solicitud.apellidos)}</p>
+                        <p style="margin:5px 0;font-size:14px;"><strong style="color:#F59E0B;">Email:</strong> ${escapar(solicitud.email)}</p>
                         <p style="margin:5px 0;font-size:14px;"><strong style="color:#F59E0B;">Estado:</strong> <span style="color:#f59e0b;"> Pendiente de revisión</span></p>
                       </div>
                       <p style="line-height:1.6;font-size:15px;color:#9ca3af;">
@@ -1124,11 +1142,11 @@ class EmailService {
                         Se ha recibido una nueva solicitud de membresía que requiere revisión.
                       </p>
                       <div style="background-color:#2a2a2a;padding:20px;border-radius:8px;margin:20px 0;">
-                        <p style="margin:5px 0;font-size:14px;"><strong style="color:#f59e0b;">Nombre:</strong> ${solicitud.nombre} ${solicitud.apellidos}</p>
-                        <p style="margin:5px 0;font-size:14px;"><strong style="color:#f59e0b;">Email:</strong> ${solicitud.email}</p>
-                        <p style="margin:5px 0;font-size:14px;"><strong style="color:#f59e0b;">DNI:</strong> ${solicitud.dni}</p>
-                        ${solicitud.invitado_por ? `<p style="margin:5px 0;font-size:14px;"><strong style="color:#f59e0b;">Invitado por:</strong> ${solicitud.invitado_por}</p>` : ''}
-                        ${solicitud.evento_interes ? `<p style="margin:5px 0;font-size:14px;"><strong style="color:#f59e0b;">Evento al que desea venir:</strong> ${solicitud.evento_interes}</p>` : ''}
+                        <p style="margin:5px 0;font-size:14px;"><strong style="color:#f59e0b;">Nombre:</strong> ${escapar(solicitud.nombre)} ${escapar(solicitud.apellidos)}</p>
+                        <p style="margin:5px 0;font-size:14px;"><strong style="color:#f59e0b;">Email:</strong> ${escapar(solicitud.email)}</p>
+                        <p style="margin:5px 0;font-size:14px;"><strong style="color:#f59e0b;">DNI:</strong> ${escapar(solicitud.dni)}</p>
+                        ${solicitud.invitado_por ? `<p style="margin:5px 0;font-size:14px;"><strong style="color:#f59e0b;">Invitado por:</strong> ${escapar(solicitud.invitado_por)}</p>` : ''}
+                        ${solicitud.evento_interes ? `<p style="margin:5px 0;font-size:14px;"><strong style="color:#f59e0b;">Evento al que desea venir:</strong> ${escapar(solicitud.evento_interes)}</p>` : ''}
                         ${formatMotivacionAsQA(solicitud.motivacion)}
                       </div>
                       <div style="text-align:center;margin:30px 0;">
@@ -1182,14 +1200,14 @@ class EmailService {
                   </tr>
                   <tr>
                     <td style="padding:40px 30px;color:#e5e5e5;">
-                      <h2 style="color:#10b981;margin:0 0 20px 0;">¡Hola ${user.nombre}!</h2>
+                      <h2 style="color:#10b981;margin:0 0 20px 0;">¡Hola ${escapar(user.nombre)}!</h2>
                       <p style="line-height:1.6;font-size:16px;margin:0 0 20px 0;">
                         Nos alegra comunicarte que tu solicitud de membresía ha sido <strong style="color:#10b981;">aprobada</strong>. 
                         Ya formas parte de <strong>La Clave Asociación</strong> y tienes acceso completo a todos nuestros eventos y servicios.
                       </p>
                       <div style="background-color:#2a2a2a;border-left:4px solid #10b981;padding:20px;margin:30px 0;border-radius:4px;">
                         <p style="margin:0 0 10px 0;color:#34d399;font-weight:bold;">Tu cuenta de socio:</p>
-                        <p style="margin:5px 0;font-size:14px;"><strong style="color:#10b981;">Email:</strong> ${user.email}</p>
+                        <p style="margin:5px 0;font-size:14px;"><strong style="color:#10b981;">Email:</strong> ${escapar(user.email)}</p>
                         <p style="margin:5px 0;font-size:14px;"><strong style="color:#10b981;">Tipo:</strong> Socio activo</p>
                       </div>
                       <div style="text-align:center;margin:30px 0;">
@@ -1244,14 +1262,14 @@ class EmailService {
                   <tr>
                     <td style="padding:40px 30px;color:#e5e5e5;">
                       <p style="line-height:1.6;font-size:16px;margin:0 0 20px 0;">
-                        Hola <strong>${solicitud.nombre}</strong>,
+                        Hola <strong>${escapar(solicitud.nombre)}</strong>,
                       </p>
                       <p style="line-height:1.6;font-size:16px;margin:0 0 20px 0;">
                         Lamentamos informarte que tras revisar tu solicitud, en esta ocasión no ha sido posible aprobarte como socio de <strong>La Clave Asociación</strong>.
                       </p>
                       <div style="background-color:#2a2a2a;border-left:4px solid #ef4444;padding:20px;margin:30px 0;border-radius:4px;">
                         <p style="margin:0 0 10px 0;color:#fca5a5;font-weight:bold;">Motivo:</p>
-                        <p style="margin:0;font-size:15px;line-height:1.6;color:#e5e5e5;">${motivoRechazo}</p>
+                        <p style="margin:0;font-size:15px;line-height:1.6;color:#e5e5e5;">${escapar(motivoRechazo)}</p>
                       </div>
                       <p style="line-height:1.6;font-size:15px;color:#9ca3af;">
                         Si crees que ha sido un error o deseas más información, contacta con nosotros respondiendo a este email.
@@ -1354,16 +1372,16 @@ class EmailService {
                         Se ha recibido un nuevo mensaje a través del formulario de contacto.
                       </p>
                       <div style="background-color:#2a2a2a;padding:20px;border-radius:8px;margin:20px 0;">
-                        <p style="margin:6px 0;font-size:14px;"><strong style="color:#F59E0B;">Nombre:</strong> ${contactData.nombre}</p>
-                        <p style="margin:6px 0;font-size:14px;"><strong style="color:#F59E0B;">Email:</strong> ${contactData.email}</p>
-                        <p style="margin:6px 0;font-size:14px;"><strong style="color:#F59E0B;">Asunto:</strong> ${contactData.asunto}</p>
+                        <p style="margin:6px 0;font-size:14px;"><strong style="color:#F59E0B;">Nombre:</strong> ${escapar(contactData.nombre)}</p>
+                        <p style="margin:6px 0;font-size:14px;"><strong style="color:#F59E0B;">Email:</strong> ${escapar(contactData.email)}</p>
+                        <p style="margin:6px 0;font-size:14px;"><strong style="color:#F59E0B;">Asunto:</strong> ${escapar(contactData.asunto)}</p>
                       </div>
                       <div style="background-color:#1e1e1e;border-left:4px solid #F59E0B;padding:20px;border-radius:4px;margin:20px 0;">
                         <p style="margin:0 0 8px 0;color:#FBBF24;font-weight:bold;font-size:13px;text-transform:uppercase;letter-spacing:1px;">Mensaje:</p>
-                        <p style="margin:0;font-size:14px;line-height:1.7;color:#d1d5db;">${contactData.mensaje.replace(/\n/g, '<br>')}</p>
+                        <p style="margin:0;font-size:14px;line-height:1.7;color:#d1d5db;">${escapar(contactData.mensaje).replace(/\n/g, '<br>')}</p>
                       </div>
                       <p style="font-size:13px;color:#9ca3af;margin:20px 0 0 0;">
-                        Para responder, escribe directamente a: <a href="mailto:${contactData.email}" style="color:#F59E0B;">${contactData.email}</a>
+                        Para responder, escribe directamente a: <a href="mailto:${escapar(contactData.email)}" style="color:#F59E0B;">${escapar(contactData.email)}</a>
                       </p>
                     </td>
                   </tr>

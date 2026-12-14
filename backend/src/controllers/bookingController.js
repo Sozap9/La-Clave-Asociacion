@@ -12,6 +12,7 @@ import { buscarPagoDeReserva } from "../services/reembolsoService.js";
 import { plazoListaEspera } from "../services/listaEsperaService.js";
 import { query, transaction, pool } from "../config/database.js";
 import logger from "../config/logger.js";
+import { generarCodigoAcceso, generarCodigoReserva } from "../utils/codigos.js";
 import { registrarActividad, getIpFromRequest } from "../utils/activityLogger.js";
 
 /**
@@ -201,13 +202,8 @@ export const createBooking = async (req, res) => {
       );
       if (previas.length > 0) return { duplicada: true };
 
-      const codigo_acceso = `ACC-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-
-      const now = new Date();
-      const year = now.getFullYear();
-      const month = String(now.getMonth() + 1).padStart(2, "0");
-      const randomPart = Math.random().toString(36).substring(2, 8).toUpperCase();
-      const codigo_reserva = `LCV-${year}${month}-${randomPart}`;
+      const codigo_acceso = generarCodigoAcceso();
+      const codigo_reserva = generarCodigoReserva();
 
       const estadoInicial = esGratuito ? "confirmada" : "esperando_pago";
 
@@ -574,25 +570,19 @@ export const getBookingQRImage = async (req, res) => {
 
     const booking = await Booking.findById(id);
 
+    // Sin códigos en el log: con ellos se podría pedir la imagen del QR
     if (!booking) {
-      logger.warn("getBookingQRImage: booking no encontrada", { id, codigo });
+      logger.warn("getBookingQRImage: booking no encontrada", { id });
       return res.status(404).send("Not found");
     }
 
     if (booking.codigo_acceso !== codigo) {
-      logger.warn("getBookingQRImage: codigo_acceso no coincide", {
-        id,
-        codigoRecibido: codigo,
-        codigoEsperado: booking.codigo_acceso,
-      });
+      logger.warn("getBookingQRImage: codigo_acceso no coincide", { id });
       return res.status(404).send("Not found");
     }
 
     if (!booking.qr_code_url || !booking.qr_code_url.startsWith("data:")) {
-      logger.warn("getBookingQRImage: qr_code_url no es base64 o no existe", {
-        id,
-        qrCodeUrl: booking.qr_code_url,
-      });
+      logger.warn("getBookingQRImage: qr_code_url no es base64 o no existe", { id });
       return res.status(404).send("QR no disponible");
     }
 

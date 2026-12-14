@@ -3,6 +3,8 @@ import bcrypt from 'bcryptjs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import logger from '../config/logger.js';
+import User from '../models/User.js';
+import { generateTokens } from '../utils/tokenService.js';
 import { deleteFile } from '../config/multer.js';
 import { enviarDocumento } from '../utils/documentos.js';
 
@@ -201,16 +203,21 @@ export const changePassword = async (req, res) => {
     await pool.execute(
       `UPDATE users
        SET password_hash = ?, reset_password_token = NULL, reset_password_expires = NULL,
-           password_reset_token = NULL, password_reset_expires = NULL, updated_at = NOW()
+           password_reset_token = NULL, password_reset_expires = NULL,
+           token_version = token_version + 1, updated_at = NOW()
        WHERE id = ?`,
       [hashedPassword, userId]
     );
 
     logger.info('Contraseña cambiada', { userId });
 
+    // Las demás sesiones se cierran; esta sigue con un token nuevo
+    const user = await User.findById(userId);
+
     res.json({ 
       success: true,
-      message: 'Contraseña cambiada correctamente' 
+      message: 'Contraseña cambiada correctamente',
+      data: generateTokens(user)
     });
   } catch (error) {
     logger.error('Error al cambiar contraseña:', error);

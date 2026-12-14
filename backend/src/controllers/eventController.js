@@ -112,7 +112,7 @@ export const createEvent = async (req, res) => {
     logger.error('Error in createEvent:', error);
     res.status(500).json({
       success: false,
-      message: error.message || 'Error creating event'
+      message: 'Error al crear el evento'
     });
   }
 };
@@ -205,7 +205,7 @@ export const updateEvent = async (req, res) => {
     });
   } catch (error) {
     logger.error('Error in updateEvent:', error);
-    res.status(500).json({ success: false, message: error.message });
+    res.status(500).json({ success: false, message: 'Error al actualizar el evento' });
   }
 };
 
@@ -403,7 +403,11 @@ export const activateTanda = async (req, res) => {
     res.json({ success: true, message: 'Tramo activado', data: tandas });
   } catch (error) {
     logger.error('Error in activateTanda:', error);
-    res.status(500).json({ success: false, message: error.message || 'Error activando el tramo' });
+    const noEncontrado = error.message === 'Tramo no encontrado para este evento';
+    res.status(noEncontrado ? 404 : 500).json({
+      success: false,
+      message: noEncontrado ? error.message : 'Error al activar el tramo',
+    });
   }
 };
 

@@ -97,6 +97,22 @@ if (process.env.NODE_ENV === 'development') {
   });
 }
 
+// Los errores 500 no enseñan detalles internos (mensaje de MySQL, stack...):
+// quedan en el log. En desarrollo se dejan para depurar.
+if (process.env.NODE_ENV !== "development") {
+  app.use((req, res, next) => {
+    const json = res.json.bind(res);
+    res.json = (body) => {
+      if (res.statusCode >= 500 && body && typeof body === "object") {
+        const { error, stack, details, ...resto } = body;
+        return json(resto);
+      }
+      return json(body);
+    };
+    next();
+  });
+}
+
 // Límite de peticiones: uno general y otro más amplio para el panel del admin
 app.use('/api/', apiLimiter);
 app.use('/api/admin', adminLimiter);
@@ -189,8 +205,11 @@ app.use((err, req, res, next) => {
     user: req.user?.id || 'guest'
   });
   
-  const statusCode = err.statusCode || 500;
-  const message = err.message || 'Internal server error';
+  const statusCode = err.statusCode || err.status || 500;
+  // Solo los errores 4xx llevan su mensaje; los 500 uno genérico
+  const message = statusCode < 500 && err.message
+    ? err.message
+    : 'Error interno del servidor';
 
   res.status(statusCode).json({
     success: false,

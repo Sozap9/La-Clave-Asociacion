@@ -13,7 +13,8 @@ export const generateAccessToken = (payload) => {
   const tokenPayload = {
     id: payload.id,
     email: payload.email,
-    role: payload.role
+    role: payload.role,
+    tv: payload.tv || 0
   };
   
   return jwt.sign(tokenPayload, JWT_SECRET, {
@@ -60,19 +61,29 @@ export const verifyRefreshToken = (token) => {
   }
 };
 
-// Devuelve { accessToken, refreshToken }
+// Devuelve { accessToken, refreshToken }. tv es la versión de sesión del
+// usuario: al cambiar la contraseña sube y los tokens anteriores dejan de valer.
 export const generateTokens = (user) => {
+  const tv = Number(user.token_version) || 0;
   const payload = {
     id: user.id,
     email: user.email,
-    role: user.role
+    role: user.role,
+    tv
   };
 
   return {
     accessToken: generateAccessToken(payload),
-    refreshToken: generateRefreshToken({ id: user.id })
+    refreshToken: generateRefreshToken({ id: user.id, tv })
   };
 };
+
+// ¿Sigue valiendo la sesión del token? (los tokens anteriores a esto no
+// llevan tv y cuentan como versión 0)
+export const sesionVigente = (decoded, user) =>
+  (Number(decoded?.tv) || 0) === (Number(user?.token_version) || 0);
+
+export const MENSAJE_SESION_CERRADA = 'Tu contraseña ha cambiado. Vuelve a iniciar sesión.';
 
 // Decodifica sin verificar (para depurar)
 export const decodeToken = (token) => {
@@ -85,5 +96,6 @@ export default {
   verifyAccessToken,
   verifyRefreshToken,
   generateTokens,
+  sesionVigente,
   decodeToken
 };

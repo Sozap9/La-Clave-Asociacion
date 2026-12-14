@@ -1126,6 +1126,7 @@ CREATE TABLE `users` (
   `password_reset_token` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `password_reset_expires` datetime DEFAULT NULL,
   `ultimo_acceso` datetime DEFAULT NULL,
+  `token_version` int NOT NULL DEFAULT '0',
   `ip_registro` varchar(45) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `activo` tinyint(1) DEFAULT '1',
   `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,

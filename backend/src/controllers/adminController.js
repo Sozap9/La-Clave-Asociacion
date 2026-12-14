@@ -18,6 +18,7 @@ import crypto from "crypto";
 import { isValidSpanishDocument, claveEmail } from "../utils/validators.js";
 import { buscarPagoDeReserva } from "../services/reembolsoService.js";
 import DescuentoPersonal from "../models/DescuentoPersonal.js";
+import { generarCodigoAcceso, generarCodigoReserva } from "../utils/codigos.js";
 import { inicioEvento } from "../utils/horaMadrid.js";
 
 // Socios cuyos datos se eliminaron: su email pasa a ser eliminado-{id}@laclave.invalid
@@ -2076,13 +2077,8 @@ export const sendBookingInvitation = async (req, res) => {
     );
 
     const booking = await transaction(async (conn) => {
-      const codigo_acceso = `ACC-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-
-      const now = new Date();
-      const year = now.getFullYear();
-      const month = String(now.getMonth() + 1).padStart(2, "0");
-      const randomPart = Math.random().toString(36).substring(2, 8).toUpperCase();
-      const codigo_reserva = `LCV-${year}${month}-${randomPart}`;
+      const codigo_acceso = generarCodigoAcceso();
+      const codigo_reserva = generarCodigoReserva();
 
       const [result] = await conn.execute(
         `INSERT INTO bookings (

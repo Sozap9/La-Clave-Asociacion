@@ -72,6 +72,10 @@ const ChangePasswordModal = ({ isOpen, onClose }) => {
       });
 
       if (response.data.success) {
+        // Las otras sesiones se cierran; esta sigue con el token nuevo
+        if (response.data.data?.accessToken) {
+          localStorage.setItem('token', response.data.data.accessToken);
+        }
         setSuccess('Contraseña actualizada correctamente');
         setFormData(FORM_VACIO);
         setTimeout(handleClose, 2000);

@@ -1,5 +1,5 @@
 import User from '../models/User.js';
-import { generateTokens, verifyRefreshToken } from '../utils/tokenService.js';
+import { generateTokens, verifyRefreshToken, sesionVigente, MENSAJE_SESION_CERRADA } from '../utils/tokenService.js';
 import {
   isValidEmail,
   isValidSpanishDocument,
@@ -145,6 +145,13 @@ export const refreshToken = async (req, res) => {
       return res.status(401).json({
         success: false,
         message: 'Usuario no encontrado o inactivo'
+      });
+    }
+
+    if (!sesionVigente(decoded, user)) {
+      return res.status(401).json({
+        success: false,
+        message: MENSAJE_SESION_CERRADA
       });
     }
 

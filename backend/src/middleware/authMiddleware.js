@@ -1,4 +1,4 @@
-import { verifyAccessToken } from '../utils/tokenService.js';
+import { verifyAccessToken, sesionVigente, MENSAJE_SESION_CERRADA } from '../utils/tokenService.js';
 import { query } from '../config/database.js';
 import logger from '../config/logger.js';
 
@@ -27,7 +27,7 @@ export const authenticate = async (req, res, next) => {
     }
 
     const sql = `
-      SELECT id, email, nombre, role, activo 
+      SELECT id, email, nombre, role, activo, token_version 
       FROM users 
       WHERE id = ? AND activo = true
     `;
@@ -38,6 +38,14 @@ export const authenticate = async (req, res, next) => {
       return res.status(401).json({
         success: false,
         message: 'Usuario no encontrado o inactivo'
+      });
+    }
+
+    // La contraseña cambió después de crear este token
+    if (!sesionVigente(decoded, users[0])) {
+      return res.status(401).json({
+        success: false,
+        message: MENSAJE_SESION_CERRADA
       });
     }
 
@@ -77,14 +85,14 @@ export const optionalAuthenticate = async (req, res, next) => {
       const decoded = verifyAccessToken(token);
       
       const sql = `
-        SELECT id, email, nombre, role, activo 
+        SELECT id, email, nombre, role, activo, token_version 
         FROM users 
         WHERE id = ? AND activo = true
       `;
       
       const users = await query(sql, [decoded.id]);
 
-      if (users.length > 0) {
+      if (users.length > 0 && sesionVigente(decoded, users[0])) {
         req.user = {
           id: users[0].id,
           email: users[0].email,
