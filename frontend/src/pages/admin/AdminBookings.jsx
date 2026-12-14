@@ -136,6 +136,43 @@ const AdminBookings = () => {
     }
   };
 
+  // Pagada con tarjeta y sin devolver: se cancela devolviendo el dinero
+  const esPagadaSinDevolver = (booking) =>
+    !booking.es_invitacion &&
+    Number(booking.importe_pagado) > 0 &&
+    booking.pago_estado !== 'reembolsado';
+
+  const [refundingId, setRefundingId] = useState(null);
+
+  const handleRefundBooking = async (booking) => {
+    const importe = Number(booking.importe_pagado).toFixed(2).replace('.', ',');
+    const motivo = prompt(
+      `${booking.estado === 'confirmada' ? 'Se cancelará la entrada y se' : 'Se'} devolverán ${importe} € a ${booking.socio_nombre} ${booking.socio_apellidos} en Stripe, y se le avisará por email.\n\nMotivo para el socio (opcional):`,
+      ''
+    );
+    if (motivo === null) return;
+
+    setRefundingId(booking.id);
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch(`${API_URL}/admin/bookings/${booking.id}/reembolsar`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ motivo: motivo.trim() })
+      });
+      const result = await response.json();
+      alert(result.errors?.[0]?.message || result.message || (result.success ? 'Devolución realizada' : 'Error al hacer la devolución'));
+      if (result.success) fetchBookings(selectedEvent.id);
+    } catch {
+      alert('Error de conexión');
+    } finally {
+      setRefundingId(null);
+    }
+  };
+
   // Modal de reenviar entrada (QR nuevo y email)
   const [resendModalBooking, setResendModalBooking] = useState(null);
   const [resendStatus, setResendStatus] = useState('idle'); // idle | sending | success | error
@@ -504,10 +541,29 @@ const AdminBookings = () => {
                           >
                             Reenviar
                           </button>
-                          <button onClick={() => handleCancelBooking(booking.id)} className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm transition-colors">
-                            Cancelar
-                          </button>
+                          {esPagadaSinDevolver(booking) ? (
+                            <button
+                              onClick={() => handleRefundBooking(booking)}
+                              disabled={refundingId === booking.id}
+                              className="px-4 py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white rounded-lg text-sm transition-colors"
+                            >
+                              {refundingId === booking.id ? 'Reembolsando...' : 'Cancelar y reembolsar'}
+                            </button>
+                          ) : (
+                            <button onClick={() => handleCancelBooking(booking.id)} className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm transition-colors">
+                              Cancelar
+                            </button>
+                          )}
                         </>
+                      )}
+                      {booking.estado === 'cancelada' && esPagadaSinDevolver(booking) && (
+                        <button
+                          onClick={() => handleRefundBooking(booking)}
+                          disabled={refundingId === booking.id}
+                          className="px-4 py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white rounded-lg text-sm transition-colors"
+                        >
+                          {refundingId === booking.id ? 'Reembolsando...' : 'Reembolsar'}
+                        </button>
                       )}
                       <button onClick={() => setSelectedBooking(booking)} className="px-4 py-2 bg-[#262626] hover:bg-[#333333] text-white rounded-lg text-sm transition-colors">
                         Ver Detalles
@@ -625,7 +681,15 @@ const AdminBookings = () => {
             </div>
             <div className="mt-6 flex gap-3">
               <button onClick={() => setSelectedBooking(null)} className="flex-1 px-4 py-2 bg-[#262626] hover:bg-[#333333] text-white rounded-lg transition-colors">Cerrar</button>
-              {selectedBooking.estado === 'confirmada' && (
+              {esPagadaSinDevolver(selectedBooking) &&
+              ['confirmada', 'cancelada'].includes(selectedBooking.estado) ? (
+                <button
+                  onClick={() => { handleRefundBooking(selectedBooking); setSelectedBooking(null); }}
+                  className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors"
+                >
+                  {selectedBooking.estado === 'confirmada' ? 'Cancelar y reembolsar' : 'Reembolsar'}
+                </button>
+              ) : selectedBooking.estado === 'confirmada' && (
                 <button
                   onClick={() => { handleCancelBooking(selectedBooking.id); setSelectedBooking(null); }}
                   className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors"

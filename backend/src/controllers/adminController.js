@@ -16,6 +16,7 @@ import { registrarActividad, getIpFromRequest } from "../utils/activityLogger.js
 import { enviarDocumento, borrarDocumento } from "../utils/documentos.js";
 import crypto from "crypto";
 import { isValidSpanishDocument, claveEmail } from "../utils/validators.js";
+import { buscarPagoDeReserva } from "../services/reembolsoService.js";
 
 // Socios cuyos datos se eliminaron: su email pasa a ser eliminado-{id}@laclave.invalid
 const DOMINIO_ELIMINADO = "@laclave.invalid";
@@ -2212,6 +2213,25 @@ export const cancelBookingAdmin = async (req, res) => {
         success: false,
         message: "La reserva ya está cancelada",
       });
+    }
+
+    if (booking.estado === "asistida") {
+      return res.status(400).json({
+        success: false,
+        message: "Esta entrada ya se usó en el evento: no se puede cancelar",
+      });
+    }
+
+    // Una entrada pagada se cancela devolviendo el dinero
+    // (POST /bookings/:id/reembolsar)
+    if (!booking.es_invitacion && booking.estado === "confirmada") {
+      const pago = await buscarPagoDeReserva(booking.id);
+      if (pago && pago.estado !== "reembolsado") {
+        return res.status(400).json({
+          success: false,
+          message: 'Esta entrada está pagada: usa "Cancelar y reembolsar"',
+        });
+      }
     }
 
     await transaction(async (conn) => {

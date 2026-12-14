@@ -260,6 +260,74 @@ export const rechazarReembolso = async (req, res) => {
 };
 
 /**
+ * El admin devuelve una entrada desde la lista de reservas, sin solicitud del
+ * socio: sirve también para eventos pasados si la entrada no se usó. Anula la
+ * reserva si seguía activa y queda registrada en Devoluciones como aceptada.
+ * POST /api/admin/bookings/:id/reembolsar
+ * Body: { motivo? }
+ */
+export const reembolsarReservaAdmin = async (req, res) => {
+  try {
+    const motivo = (req.body?.motivo || '').trim() || null;
+
+    const booking = await Booking.findById(req.params.id);
+    if (!booking) {
+      return res.status(404).json({ success: false, message: 'Reserva no encontrada' });
+    }
+    if (booking.es_invitacion) {
+      return res.status(400).json({ success: false, message: 'Las invitaciones no tienen pago que devolver' });
+    }
+
+    const { importe, refundId } = await reembolsarReserva(
+      booking,
+      motivo || 'Cancelada y reembolsada por el administrador',
+    );
+
+    // Si el socio la había pedido, su solicitud queda aceptada; si no, se crea
+    // una para que conste en Devoluciones y en Mis entradas
+    const pendiente = await SolicitudReembolso.findUltimaByBooking(booking.id);
+    const solicitudId =
+      pendiente?.estado === 'pendiente'
+        ? pendiente.id
+        : (await SolicitudReembolso.create({
+            bookingId: booking.id,
+            socioId: booking.socio_id,
+            motivo: 'Devolución hecha por la asociación',
+          })).id;
+
+    await SolicitudReembolso.resolver(solicitudId, {
+      estado: 'aceptada',
+      adminId: req.user.id,
+      respuesta: motivo,
+      importe,
+      refundId,
+    });
+
+    const solicitud = await SolicitudReembolso.findById(solicitudId);
+    enviarReembolsoAceptado(solicitud, importe, motivo).catch((error) =>
+      logger.error('Error enviando el email de devolución:', error),
+    );
+
+    registrarActividad({
+      userId: req.user.id,
+      accion: 'cancelar',
+      entidadTipo: 'reserva',
+      entidadId: booking.id,
+      descripcion: `Reserva ${booking.codigo_reserva} de ${solicitud.nombre} ${solicitud.apellidos} cancelada y reembolsada (${euros(importe)})${motivo ? `: ${motivo}` : ''}`,
+      ipAddress: getIpFromRequest(req),
+    });
+
+    return res.json({
+      success: true,
+      message: `Devolución de ${euros(importe)} realizada. Se ha avisado al socio por email.`,
+      data: { importe },
+    });
+  } catch (error) {
+    return responderError(res, error, 'reembolsarReservaAdmin');
+  }
+};
+
+/**
  * Devolver todas las entradas pagadas de un evento cancelado
  * POST /api/admin/events/:id/reembolsar
  */

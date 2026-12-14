@@ -7,6 +7,7 @@ import User from "../models/User.js";
 import EmailService from "../services/emailService.js";
 import { generateQRCodeBase64 } from "../utils/qrCodeGenerator.js";
 import { createCheckoutSession } from "../config/payment.js";
+import { buscarPagoDeReserva } from "../services/reembolsoService.js";
 import { query, transaction, pool } from "../config/database.js";
 import logger from "../config/logger.js";
 import { registrarActividad, getIpFromRequest } from "../utils/activityLogger.js";
@@ -708,14 +709,22 @@ export const getEventBookings = async (req, res) => {
              metadata
            FROM payments
            WHERE socio_id = ?
-             AND JSON_EXTRACT(metadata, '$.booking_id') = ?
+             AND JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.booking_id')) = ?
            ORDER BY fecha_pago DESC`,
-          [booking.socio_id, booking.id],
+          // booking_id se guarda como texto o como número según el flujo
+          [booking.socio_id, String(booking.id)],
         );
+
+        // Pago con tarjeta: decide si se ofrece "Cancelar y reembolsar"
+        const pagoTarjeta = booking.es_invitacion
+          ? null
+          : await buscarPagoDeReserva(booking.id);
 
         return {
           ...booking,
           pagos: payments,
+          pago_estado: pagoTarjeta?.estado || null,
+          importe_pagado: pagoTarjeta ? Number(pagoTarjeta.amount) : 0,
         };
       }),
     );

@@ -84,6 +84,7 @@ import {
   aceptarReembolso,
   rechazarReembolso,
   reembolsarEvento,
+  reembolsarReservaAdmin,
 } from "../controllers/reembolsoController.js";
 
 import { authenticate } from "../middleware/authMiddleware.js";
@@ -286,6 +287,18 @@ router.get(
 );
 
 router.patch("/bookings/:id/cancel", adminStrictLimiter, cancelBookingAdmin);
+
+router.post(
+  "/bookings/:id/reembolsar",
+  adminStrictLimiter,
+  idParamValidator,
+  body("motivo")
+    .optional({ values: "falsy" })
+    .trim()
+    .isLength({ max: 500 }).withMessage("El motivo no puede superar 500 caracteres"),
+  handleValidationErrors,
+  reembolsarReservaAdmin,
+);
 
 // Devoluciones
 
