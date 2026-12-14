@@ -1,7 +1,14 @@
 import { X, Calendar, MapPin, Clock, CheckCircle, AlertCircle } from "lucide-react";
 import { useAuth } from "../../hooks/useAuth";
 import { useNavigate } from "react-router-dom";
-import { createBooking, getMyBookings, getMiDescuento, retryBookingPayment } from "../../api/eventsApi";
+import {
+  createBooking,
+  getMyBookings,
+  getMiDescuento,
+  getMiListaEspera,
+  retryBookingPayment,
+  salirListaEspera,
+} from "../../api/eventsApi";
 import Button from "../common/Button";
 import { useState, useEffect, useRef } from "react";
 
@@ -32,6 +39,15 @@ const EventDetail = ({ event, isOpen, onClose }) => {
   const [bookingCheck, setBookingCheck] = useState(0);
   // Precio especial que le ha enviado un admin
   const [descuento, setDescuento] = useState(null);
+  // Su puesto en la lista de espera de este evento (null si no está)
+  const [miListaEspera, setMiListaEspera] = useState(null);
+  const [saliendoLista, setSaliendoLista] = useState(false);
+
+  // Los avisos son de cada evento
+  useEffect(() => {
+    setWaitingListMessage("");
+    setError("");
+  }, [isOpen, event?.id]);
 
   // Al volver de Stripe con "atrás" el navegador restaura la página tal cual
   useEffect(() => {
@@ -46,6 +62,7 @@ const EventDetail = ({ event, isOpen, onClose }) => {
     if (!isOpen || !event || !isAuthenticated) {
       setExistingBooking(null);
       setDescuento(null);
+      setMiListaEspera(null);
       return;
     }
 
@@ -75,6 +92,14 @@ const EventDetail = ({ event, isOpen, onClose }) => {
         const resultDescuento = await getMiDescuento(event.id, token);
         if (cancelled) return;
         setDescuento(resultDescuento.success ? resultDescuento.data : null);
+
+        const resultLista = await getMiListaEspera(token);
+        if (cancelled) return;
+        setMiListaEspera(
+          resultLista.success
+            ? (resultLista.data || []).find((w) => w.event_id === event.id) || null
+            : null
+        );
       } catch (err) {
         console.error("Error comprobando reserva existente:", err);
       } finally {
@@ -121,8 +146,21 @@ const EventDetail = ({ event, isOpen, onClose }) => {
 
   const formatEuros = (valor) => `${Number(valor).toFixed(2).replace(".", ",")} €`;
 
-  const isFull = entradas_disponibles <= 0;
-  const canBook = !isFull && isAuthenticated && !existingBooking;
+  // Lista de espera: esperando turno, o avisado con la plaza guardada
+  const esperandoTurno = miListaEspera?.estado === "esperando";
+  const plazaGuardada = miListaEspera?.estado === "notificado";
+
+  const formatPlazo = (fecha) =>
+    new Date(fecha).toLocaleString("es-ES", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+  const isFull = entradas_disponibles <= 0 && !plazaGuardada;
+  const canBook = isAuthenticated && !existingBooking && !esperandoTurno;
 
   const handleBooking = async () => {
     if (!isAuthenticated) {
@@ -151,6 +189,7 @@ const EventDetail = ({ event, isOpen, onClose }) => {
 
         if (result.data?.waiting_list) {
           setWaitingListMessage(result.message);
+          setBookingCheck((n) => n + 1);
           return;
         }
 
@@ -169,6 +208,35 @@ const EventDetail = ({ event, isOpen, onClose }) => {
       setError("Error de conexión. Intenta de nuevo.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSalirListaEspera = async () => {
+    if (!confirm("¿Seguro que quieres salir de la lista de espera? Perderás tu puesto.")) return;
+
+    setSaliendoLista(true);
+    setError("");
+
+    try {
+      const token = localStorage.getItem("token");
+      const result = await salirListaEspera(event.id, token);
+
+      if (result.status === 401) {
+        expireSession(result.message);
+        return;
+      }
+
+      if (result.success) {
+        setWaitingListMessage("");
+        setMiListaEspera(null);
+      } else {
+        setError(result.message || "No se pudo salir de la lista de espera");
+      }
+      setBookingCheck((n) => n + 1);
+    } catch {
+      setError("Error de conexión. Intenta de nuevo.");
+    } finally {
+      setSaliendoLista(false);
     }
   };
 
@@ -321,6 +389,22 @@ const EventDetail = ({ event, isOpen, onClose }) => {
                     Tienes un precio especial: <strong>{formatEuros(descuento.precio)}</strong> por entrada (precio normal {formatEuros(descuento.precio_normal)}).
                   </div>
                 )}
+                {plazaGuardada && !existingBooking && miListaEspera.reservada_hasta && (
+                  <div
+                    role="status"
+                    className="bg-green-500/20 border border-green-500 text-green-200 px-4 py-3 text-sm"
+                  >
+                    Es tu turno en la lista de espera: te guardamos la plaza hasta el {formatPlazo(miListaEspera.reservada_hasta)}.
+                  </div>
+                )}
+                {esperandoTurno && !waitingListMessage && (
+                  <div
+                    role="status"
+                    className="bg-yellow-500/20 border border-yellow-500 text-yellow-200 px-4 py-3 text-sm"
+                  >
+                    Estás en la lista de espera (puesto {miListaEspera.puesto}). Te avisaremos por email si se libera una plaza para el evento.
+                  </div>
+                )}
                 {waitingListMessage && (
                   <div
                     role="status"
@@ -361,6 +445,15 @@ const EventDetail = ({ event, isOpen, onClose }) => {
                       <AlertCircle size={18} />
                       {loading ? "Procesando..." : "Completar pago"}
                     </Button>
+                  ) : esperandoTurno ? (
+                    <Button
+                      variant="outline"
+                      onClick={handleSalirListaEspera}
+                      disabled={saliendoLista}
+                      className="w-full"
+                    >
+                      {saliendoLista ? "Procesando..." : "Salir de la lista de espera"}
+                    </Button>
                   ) : (
                     <Button
                       variant="primary"
@@ -373,7 +466,7 @@ const EventDetail = ({ event, isOpen, onClose }) => {
                         : checkingBooking
                           ? "Comprobando..."
                           : isFull
-                            ? "Aforo Completo"
+                            ? "Apuntarme a la lista de espera"
                             : precio_socio > 0
                               ? "Reservar y Donar"
                               : "Reservar Plaza"}

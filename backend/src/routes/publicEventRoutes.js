@@ -5,6 +5,13 @@ import logger from '../config/logger.js';
 
 const router = express.Router();
 
+// Las plazas que se liberan son antes para la lista de espera: mientras haya
+// gente esperando, el público ve el evento completo
+const SQL_DISPONIBLES = `GREATEST(entradas_disponibles - (
+  SELECT COUNT(*) FROM waiting_list w
+  WHERE w.event_id = events.id AND w.estado IN ('esperando', 'notificado')
+), 0) AS entradas_disponibles`;
+
 // Pone el precio de la tanda vigente sin exponer las tandas al público
 const applyActivePricing = async (events) => {
   return Promise.all(
@@ -35,7 +42,7 @@ router.get('/', async (req, res) => {
     let query = `
       SELECT 
         id, titulo, descripcion, fecha_evento, hora_evento,
-        ubicacion, aforo_maximo, entradas_disponibles, imagen_cartel_url,
+        ubicacion, aforo_maximo, ${SQL_DISPONIBLES}, imagen_cartel_url,
         precio_socio, precio_invitado, permite_invitados, destacado
       FROM events
       WHERE estado = 'scheduled'
@@ -87,7 +94,7 @@ router.get('/featured', async (req, res) => {
     const query = `
       SELECT 
         id, titulo, descripcion, fecha_evento, hora_evento,
-        ubicacion, aforo_maximo, entradas_disponibles, imagen_cartel_url,
+        ubicacion, aforo_maximo, ${SQL_DISPONIBLES}, imagen_cartel_url,
         precio_socio, precio_invitado, permite_invitados, destacado
       FROM events
       WHERE estado = 'scheduled'
@@ -131,7 +138,7 @@ router.get('/:id', async (req, res) => {
     const query = `
       SELECT 
         id, titulo, descripcion, fecha_evento, hora_evento,
-        ubicacion, aforo_maximo, entradas_disponibles, imagen_cartel_url,
+        ubicacion, aforo_maximo, ${SQL_DISPONIBLES}, imagen_cartel_url,
         precio_socio, precio_invitado, permite_invitados, destacado
       FROM events
       WHERE id = ?

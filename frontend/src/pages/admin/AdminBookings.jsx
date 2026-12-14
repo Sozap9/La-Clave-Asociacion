@@ -26,6 +26,8 @@ const AdminBookings = () => {
   // Descuentos enviados que el socio todavía no ha comprado
   const [descuentosPendientes, setDescuentosPendientes] = useState([]);
   const [anulandoDescuentoId, setAnulandoDescuentoId] = useState(null);
+  // Lista de espera del evento, por orden
+  const [listaEspera, setListaEspera] = useState([]);
 
   // Modal de invitación o entrada con descuento (componente compartido)
   const [showInviteModal, setShowInviteModal] = useState(false);
@@ -69,10 +71,12 @@ const AdminBookings = () => {
       if (result.success) {
         setBookings(result.data || []);
         setDescuentosPendientes(result.descuentos_pendientes || []);
+        setListaEspera(result.lista_espera || []);
       } else {
         setError(result.message || 'Error al cargar reservas');
         setBookings([]);
         setDescuentosPendientes([]);
+        setListaEspera([]);
       }
     } catch (err) {
       console.error('Error en fetchBookings:', err);
@@ -210,6 +214,7 @@ const AdminBookings = () => {
   const formatEuros = (valor) => `${Number(valor).toFixed(2).replace('.', ',')} €`;
 
   const filteredBookings = Array.isArray(bookings) ? bookings.filter(booking => {
+    if (filter === 'lista_espera') return false;
     if (FILTROS_TIPO[filter]) {
       if (!FILTROS_TIPO[filter](booking)) return false;
     } else if (filter !== 'all' && booking.estado !== filter) return false;
@@ -406,6 +411,7 @@ const AdminBookings = () => {
                 { value: 'invitacion', label: 'Invitaciones', count: bookings.filter(FILTROS_TIPO.invitacion).length },
                 { value: 'descuento', label: 'Descuento', count: bookings.filter(FILTROS_TIPO.descuento).length + descuentosPendientes.length },
                 { value: 'reembolsada', label: 'Reembolsadas', count: bookings.filter(FILTROS_TIPO.reembolsada).length },
+                { value: 'lista_espera', label: 'Lista de espera', count: listaEspera.length },
               ]}
               activeFilter={filter}
               onFilterChange={(value) => setFilter(value)}
@@ -448,6 +454,54 @@ const AdminBookings = () => {
         <Loader fullScreen />
       ) : (
         <>
+          {filter === 'lista_espera' && (
+            listaEspera.length === 0 ? (
+              <div className="bg-[#1a1a1a] border border-[#262626] rounded-xl p-12 text-center">
+                <Ticket className="mx-auto mb-4 text-gray-600" size={48} />
+                <p className="text-gray-400 text-lg">No hay nadie en la lista de espera</p>
+              </div>
+            ) : (
+              <div className="bg-[#1a1a1a] border border-[#262626] rounded-xl p-6 mb-4">
+                <h3 className="text-white font-bold mb-1">Lista de espera</h3>
+                <p className="text-gray-500 text-sm mb-4">
+                  Cada plaza que se libera se guarda al siguiente de la lista y se le avisa por email.
+                </p>
+                <div className="space-y-2">
+                  {listaEspera
+                    .filter((w) => {
+                      if (!search) return true;
+                      const s = search.toLowerCase();
+                      return (
+                        w.nombre?.toLowerCase().includes(s) ||
+                        w.apellidos?.toLowerCase().includes(s) ||
+                        w.email?.toLowerCase().includes(s)
+                      );
+                    })
+                    .map((w) => (
+                      <div key={w.id} className="bg-[#0a0a0a] border border-[#262626] rounded-lg p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <span className="text-primary-300 font-bold w-8 text-center">{w.puesto}</span>
+                          <div>
+                            <p className="text-white text-sm font-semibold">{w.nombre} {w.apellidos}</p>
+                            <p className="text-gray-500 text-xs">{w.email} • Apuntado el {formatDate(w.fecha_registro)}</p>
+                          </div>
+                        </div>
+                        {w.estado === 'notificado' ? (
+                          <span className="px-3 py-1 rounded-full text-xs font-medium bg-green-500/20 text-green-300 border border-green-500/30">
+                            Avisado · plaza guardada hasta {formatDate(w.reservada_hasta)}
+                          </span>
+                        ) : (
+                          <span className="px-3 py-1 rounded-full text-xs font-medium bg-yellow-500/20 text-yellow-300 border border-yellow-500/30">
+                            Esperando
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )
+          )}
+
           {filter === 'descuento' && descuentosPendientes.length > 0 && (
             <div className="bg-[#1a1a1a] border border-[#262626] rounded-xl p-6 mb-4">
               <h3 className="text-white font-bold mb-1">Descuentos enviados sin comprar</h3>
@@ -480,6 +534,7 @@ const AdminBookings = () => {
           )}
 
           {filteredBookings.length === 0 ? (
+            filter !== 'lista_espera' &&
             !(filter === 'descuento' && descuentosPendientes.length > 0 && !search) && (
               <div className="bg-[#1a1a1a] border border-[#262626] rounded-xl p-12 text-center">
                 <Ticket className="mx-auto mb-4 text-gray-600" size={48} />

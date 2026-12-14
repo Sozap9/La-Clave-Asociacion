@@ -9,6 +9,7 @@ import EmailService from "../services/emailService.js";
 import { generateQRCodeBase64 } from "../utils/qrCodeGenerator.js";
 import { createCheckoutSession } from "../config/payment.js";
 import { buscarPagoDeReserva } from "../services/reembolsoService.js";
+import { plazoListaEspera } from "../services/listaEsperaService.js";
 import { query, transaction, pool } from "../config/database.js";
 import logger from "../config/logger.js";
 import { registrarActividad, getIpFromRequest } from "../utils/activityLogger.js";
@@ -137,11 +138,12 @@ export const createBooking = async (req, res) => {
       const inWaitingList = await Booking.checkWaitingList(socio.id, event_id);
 
       if (inWaitingList) {
-        return res.status(409).json({
-          success: false,
-          message: "Ya estás en la lista de espera para este evento",
+        return res.status(200).json({
+          success: true,
+          message: `Estás en la lista de espera (puesto ${inWaitingList.puesto}). Te avisaremos por email si se libera una plaza para el evento.`,
           data: {
-            position: inWaitingList.posicion,
+            waiting_list: true,
+            position: inWaitingList.puesto,
           },
         });
       }
@@ -153,7 +155,7 @@ export const createBooking = async (req, res) => {
 
       return res.status(200).json({
         success: true,
-        message: `El aforo está completo. Te hemos apuntado a la lista de espera (puesto ${waitingListEntry.position}).`,
+        message: `Te hemos apuntado a la lista de espera (puesto ${waitingListEntry.position}). Te avisaremos por email si se libera una plaza para el evento.`,
         data: {
           waiting_list: true,
           position: waitingListEntry.position,
@@ -165,8 +167,9 @@ export const createBooking = async (req, res) => {
     const descuento = await DescuentoPersonal.vigente(socio.id, event);
     if (descuento) numero_entradas = 1;
 
-    // Cuenta también las reservas esperando_pago, para no vender de más
-    const available = await Event.checkAvailability(event_id, numero_entradas);
+    // Cuenta también las reservas esperando_pago, para no vender de más, y
+    // aparta las plazas de la lista de espera (salvo la guardada a este socio)
+    const available = await Event.checkAvailability(event_id, numero_entradas, socio.id);
     if (!available) return responderListaEspera();
 
     // El precio vigente se fija en la reserva (precio_unitario, tier_id) para
@@ -186,7 +189,7 @@ export const createBooking = async (req, res) => {
     const booking = await transaction(async (conn) => {
       // Se vuelve a mirar el aforo con el evento bloqueado: si dos socios
       // compran la última plaza a la vez, el segundo espera y ya no la ve
-      const aforo = await Event.plazasLibresParaCompra(conn, event_id);
+      const aforo = await Event.plazasLibresParaCompra(conn, event_id, socio.id);
       if (!aforo || aforo.libres < numero_entradas) return null;
 
       // Con el evento bloqueado, un doble clic ya no crea dos reservas
@@ -217,6 +220,9 @@ export const createBooking = async (req, res) => {
       );
 
       const bookingId = result.insertId;
+
+      // Con la reserva hecha sale de la lista de espera (y libera su aviso)
+      await Booking.marcarListaEsperaConvertida(conn, socio.id, event_id);
 
       // Queda usado al confirmarse el pago (webhook)
       if (aplicaDescuento) {
@@ -355,6 +361,67 @@ export const createBooking = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Error al crear reserva",
+    });
+  }
+};
+
+// Fila de la lista de espera con la fecha límite de la plaza guardada
+const conPlazo = (entrada) => ({
+  ...entrada,
+  puesto: Number(entrada.puesto),
+  reservada_hasta:
+    entrada.estado === "notificado"
+      ? plazoListaEspera(entrada.segundos_plazo, entrada)
+      : null,
+});
+
+/**
+ * Listas de espera en las que está el socio
+ * GET /api/bookings/lista-espera/me
+ */
+export const getMiListaEspera = async (req, res) => {
+  try {
+    const socio = await Socio.findByUserId(req.user.id);
+    if (!socio) return res.status(200).json({ success: true, data: [] });
+
+    const entradas = await Booking.getWaitingListBySocio(socio.id);
+    return res.status(200).json({ success: true, data: entradas.map(conPlazo) });
+  } catch (error) {
+    logger.error("Error en getMiListaEspera:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Error al obtener la lista de espera",
+    });
+  }
+};
+
+/**
+ * Salir de la lista de espera de un evento
+ * DELETE /api/bookings/lista-espera/:eventId
+ */
+export const salirListaEspera = async (req, res) => {
+  try {
+    const socio = await Socio.findByUserId(req.user.id);
+    const quitado = socio
+      ? await Booking.removeFromWaitingList(socio.id, req.params.eventId)
+      : false;
+
+    if (!quitado) {
+      return res.status(404).json({
+        success: false,
+        message: "No estás en la lista de espera de este evento",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Has salido de la lista de espera",
+    });
+  } catch (error) {
+    logger.error("Error en salirListaEspera:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Error al salir de la lista de espera",
     });
   }
 };
@@ -751,6 +818,12 @@ export const getEventBookings = async (req, res) => {
 
     const bookings = await Booking.getByEvent(eventId, estado);
     const descuentos = await DescuentoPersonal.listarPorEvento(eventId);
+    const event = await Event.findById(eventId);
+    const listaEspera = event
+      ? (await Booking.getWaitingListByEvent(eventId)).map((entrada) =>
+          conPlazo({ ...entrada, fecha_evento: event.fecha_evento, hora_evento: event.hora_evento }),
+        )
+      : [];
     const descuentoPorReserva = new Map(
       descuentos.filter((d) => d.booking_id).map((d) => [d.booking_id, d]),
     );
@@ -805,6 +878,7 @@ export const getEventBookings = async (req, res) => {
             !bookings.some((b) => b.id === d.booking_id && b.estado === "esperando_pago"),
         )
         .map((d) => ({ ...d, precio: Number(d.precio) })),
+      lista_espera: listaEspera,
     });
   } catch (error) {
     logger.error("Error en getEventBookings:", error);

@@ -117,7 +117,7 @@ async function handleCheckoutSessionCompleted(session) {
       if (["confirmada", "asistida"].includes(booking.estado)) {
         tipo = "duplicado";
       } else if (booking.estado !== "esperando_pago") {
-        const aforo = await Event.plazasLibresParaCompra(conn, booking.event_id);
+        const aforo = await Event.plazasLibresParaCompra(conn, booking.event_id, booking.socio_id);
         const [eventos] = await conn.execute(
           `SELECT fecha_evento, hora_evento, hora_fin FROM events WHERE id = ?`,
           [booking.event_id],
@@ -173,6 +173,9 @@ async function handleCheckoutSessionCompleted(session) {
            WHERE id = ?`,
           [booking.numero_entradas, booking.numero_entradas, booking.event_id],
         );
+
+        // Con entrada pagada ya no está en la lista de espera
+        await Booking.marcarListaEsperaConvertida(conn, booking.socio_id, booking.event_id);
       }
 
       return {

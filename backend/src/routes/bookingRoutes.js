@@ -7,7 +7,9 @@ import {
   getMyBookingStats,
   retryBookingPayment,
   getBookingQRImage,
-  getMiDescuento
+  getMiDescuento,
+  getMiListaEspera,
+  salirListaEspera
 } from '../controllers/bookingController.js';
 import { solicitarReembolso } from '../controllers/reembolsoController.js';
 import { authenticate } from '../middleware/authMiddleware.js';
@@ -41,6 +43,17 @@ router.post(
 router.get('/me', isSocio, getMyBookings);
 
 router.get('/me/stats', isSocio, getMyBookingStats);
+
+// Lista de espera del socio
+router.get('/lista-espera/me', isSocio, getMiListaEspera);
+
+router.delete(
+  '/lista-espera/:eventId',
+  isSocio,
+  param('eventId').isInt({ min: 1 }).withMessage('ID de evento no válido').toInt(),
+  handleValidationErrors,
+  salirListaEspera
+);
 
 // Precio especial que un admin le haya enviado al socio para ese evento
 router.get(

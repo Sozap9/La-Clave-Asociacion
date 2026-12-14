@@ -62,6 +62,39 @@ export const createBooking = async (eventId, token) => {
   }
 };
 
+// Listas de espera en las que está el socio
+export const getMiListaEspera = async (token) => {
+  try {
+    const response = await fetch(`${API_URL}/bookings/lista-espera/me`, {
+      headers: {
+        'Authorization': `Bearer ${token}`
+      }
+    });
+    const data = await response.json();
+    return { ...data, status: response.status };
+  } catch (error) {
+    console.error('Error al obtener la lista de espera:', error);
+    throw error;
+  }
+};
+
+// Salir de la lista de espera de un evento
+export const salirListaEspera = async (eventId, token) => {
+  try {
+    const response = await fetch(`${API_URL}/bookings/lista-espera/${eventId}`, {
+      method: 'DELETE',
+      headers: {
+        'Authorization': `Bearer ${token}`
+      }
+    });
+    const data = await response.json();
+    return { ...data, status: response.status };
+  } catch (error) {
+    console.error('Error al salir de la lista de espera:', error);
+    throw error;
+  }
+};
+
 // Precio especial del socio para un evento (data null si no tiene)
 export const getMiDescuento = async (eventId, token) => {
   try {

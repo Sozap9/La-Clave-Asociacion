@@ -1,6 +1,7 @@
 import { query } from '../config/database.js';
 import { v4 as uuidv4 } from 'uuid';
 import logger from '../config/logger.js';
+import { sqlSegundosPlazo } from '../services/listaEsperaService.js';
 
 // Tabla bookings y lista de espera
 class Booking {
@@ -321,26 +322,41 @@ class Booking {
     }
   }
 
-  // Lista de espera: añadir
+  // Lista de espera. Puesto real: cuántos siguen activos por delante (o a la
+  // par) en ese evento. Las plazas se avisan por orden (listaEsperaService).
+  static sqlPuesto = `(SELECT COUNT(*) FROM waiting_list w2
+     WHERE w2.event_id = w.event_id
+       AND w2.estado IN ('esperando', 'notificado')
+       AND w2.posicion <= w.posicion)`;
+
+  // Lista de espera: apuntar al final. Si ya estuvo (avisado sin comprar,
+  // salió o compró y canceló) se reutiliza su fila: hay una por socio y evento.
   static async addToWaitingList(socioId, eventId) {
     try {
-      const positionSql = `
-        SELECT COALESCE(MAX(posicion), 0) + 1 as next_position
-        FROM waiting_list
-        WHERE event_id = ?
-      `;
-      const positionResult = await query(positionSql, [eventId]);
-      const position = positionResult[0].next_position;
+      const positionResult = await query(
+        `SELECT COALESCE(MAX(posicion), 0) + 1 as next_position
+         FROM waiting_list
+         WHERE event_id = ?`,
+        [eventId],
+      );
+      const nextPosition = positionResult[0].next_position;
 
-      const sql = `
-        INSERT INTO waiting_list (socio_id, event_id, posicion, estado)
-        VALUES (?, ?, ?, 'esperando')
-      `;
-      const result = await query(sql, [socioId, eventId, position]);
+      await query(
+        `INSERT INTO waiting_list (socio_id, event_id, posicion, estado)
+         VALUES (?, ?, ?, 'esperando')
+         ON DUPLICATE KEY UPDATE
+           posicion = VALUES(posicion),
+           estado = 'esperando',
+           notificado = 0,
+           fecha_notificacion = NULL,
+           fecha_registro = NOW()`,
+        [socioId, eventId, nextPosition],
+      );
 
+      const entrada = await this.checkWaitingList(socioId, eventId);
       return {
-        id: result.insertId,
-        position,
+        id: entrada?.id,
+        position: entrada?.puesto,
         socio_id: socioId,
         event_id: eventId
       };
@@ -350,12 +366,13 @@ class Booking {
     }
   }
 
-  // Lista de espera: ¿está el socio?
+  // Lista de espera: entrada activa del socio en el evento, con su puesto
   static async checkWaitingList(socioId, eventId) {
     try {
       const sql = `
-        SELECT * FROM waiting_list
-        WHERE socio_id = ? AND event_id = ? AND estado = 'esperando'
+        SELECT w.*, ${this.sqlPuesto} AS puesto, ${sqlSegundosPlazo('w')} AS segundos_plazo
+        FROM waiting_list w
+        WHERE w.socio_id = ? AND w.event_id = ? AND w.estado IN ('esperando', 'notificado')
         LIMIT 1
       `;
       const results = await query(sql, [socioId, eventId]);
@@ -366,12 +383,13 @@ class Booking {
     }
   }
 
-  // Lista de espera de un evento
+  // Lista de espera de un evento (admin), por orden
   static async getWaitingListByEvent(eventId) {
     try {
       const sql = `
         SELECT 
           w.*,
+          ${this.sqlPuesto} AS puesto, ${sqlSegundosPlazo('w')} AS segundos_plazo,
           s.numero_socio,
           u.nombre,
           u.apellidos,
@@ -379,7 +397,7 @@ class Booking {
         FROM waiting_list w
         INNER JOIN socios s ON w.socio_id = s.id
         INNER JOIN users u ON s.user_id = u.id
-        WHERE w.event_id = ? AND w.estado = 'esperando'
+        WHERE w.event_id = ? AND w.estado IN ('esperando', 'notificado')
         ORDER BY w.posicion ASC
       `;
       return await query(sql, [eventId]);
@@ -389,15 +407,46 @@ class Booking {
     }
   }
 
-  // Lista de espera: quitar
-  static async removeFromWaitingList(socioId, eventId) {
+  // Listas de espera en las que está el socio (Mis entradas)
+  static async getWaitingListBySocio(socioId) {
     try {
       const sql = `
-        DELETE FROM waiting_list
-        WHERE socio_id = ? AND event_id = ?
+        SELECT 
+          w.id, w.event_id, w.estado, w.fecha_registro, w.fecha_notificacion,
+          ${this.sqlPuesto} AS puesto, ${sqlSegundosPlazo('w')} AS segundos_plazo,
+          e.titulo AS evento_titulo, e.fecha_evento, e.hora_evento, e.hora_fin,
+          e.ubicacion, e.imagen_cartel_url
+        FROM waiting_list w
+        INNER JOIN events e ON w.event_id = e.id
+        WHERE w.socio_id = ? AND w.estado IN ('esperando', 'notificado')
+          AND e.estado = 'scheduled'
+        ORDER BY e.fecha_evento ASC
       `;
-      await query(sql, [socioId, eventId]);
-      return true;
+      return await query(sql, [socioId]);
+    } catch (error) {
+      logger.error('Error en getWaitingListBySocio:', error);
+      throw error;
+    }
+  }
+
+  // El socio compra: sale de la lista (dentro de la transacción de la compra)
+  static async marcarListaEsperaConvertida(conn, socioId, eventId) {
+    await conn.execute(
+      `UPDATE waiting_list SET estado = 'convertido'
+       WHERE socio_id = ? AND event_id = ? AND estado IN ('esperando', 'notificado')`,
+      [socioId, eventId],
+    );
+  }
+
+  // Lista de espera: salir. Si tenía una plaza guardada, pasa al siguiente.
+  static async removeFromWaitingList(socioId, eventId) {
+    try {
+      const result = await query(
+        `UPDATE waiting_list SET estado = 'expirado'
+         WHERE socio_id = ? AND event_id = ? AND estado IN ('esperando', 'notificado')`,
+        [socioId, eventId],
+      );
+      return result.affectedRows > 0;
     } catch (error) {
       logger.error('Error en removeFromWaitingList:', error);
       throw error;

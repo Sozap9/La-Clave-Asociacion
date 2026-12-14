@@ -14,7 +14,9 @@ class Event {
             WHEN b.estado IN ('confirmada', 'asistida', 'esperando_pago') AND ub.role != 'admin' AND b.es_invitacion = 0
             THEN b.numero_entradas 
             ELSE 0 
-          END) as entradas_reservadas_real
+          END) as entradas_reservadas_real,
+          (SELECT COUNT(*) FROM waiting_list w
+           WHERE w.event_id = e.id AND w.estado IN ('esperando', 'notificado')) as en_lista_espera
         FROM events e
         LEFT JOIN users u ON e.created_by = u.id
         LEFT JOIN bookings b ON e.id = b.event_id
@@ -29,9 +31,11 @@ class Event {
       if (results.length > 0) {
         const event = results[0];
         // Disponibles reales a partir de las reservas. Las asistidas siguen
-        // ocupando plaza: escanear una entrada no libera aforo.
+        // ocupando plaza: escanear una entrada no libera aforo. Las plazas que
+        // se liberan son antes para la lista de espera, por orden.
         const reservadas = parseInt(event.entradas_reservadas_real) || 0;
-        event.entradas_disponibles_real = event.aforo_maximo - reservadas;
+        const enLista = parseInt(event.en_lista_espera) || 0;
+        event.entradas_disponibles_real = event.aforo_maximo - reservadas - enLista;
         return event;
       }
       
@@ -265,9 +269,11 @@ class Event {
   /**
    * Plazas libres dentro de una transacción. Bloquea la fila del evento hasta
    * el commit, así dos compras a la vez no pueden coger la misma plaza.
-   * Cuenta igual que findById: sin invitaciones ni reservas de admins.
+   * Cuenta igual que findById: sin invitaciones ni reservas de admins, y con
+   * las plazas de la lista de espera apartadas. El socio avisado de la lista
+   * (socioId) sí puede usar la plaza que se le guarda.
    */
-  static async plazasLibresParaCompra(conn, eventId) {
+  static async plazasLibresParaCompra(conn, eventId, socioId = null) {
     const [eventos] = await conn.execute(
       `SELECT id, aforo_maximo, estado FROM events WHERE id = ? FOR UPDATE`,
       [eventId],
@@ -286,20 +292,48 @@ class Event {
       [eventId],
     );
 
+    const [lista] = await conn.execute(
+      `SELECT COUNT(*) AS en_lista,
+              COALESCE(SUM(estado = 'notificado'), 0) AS avisados,
+              COALESCE(SUM(estado = 'notificado' AND socio_id = ?), 0) AS propio
+       FROM waiting_list
+       WHERE event_id = ? AND estado IN ('esperando', 'notificado')`,
+      [socioId || 0, eventId],
+    );
+
+    const reservadas = parseInt(filas[0].reservadas) || 0;
+    const enLista = parseInt(lista[0].en_lista) || 0;
+    const avisados = parseInt(lista[0].avisados) || 0;
+    const propio = parseInt(lista[0].propio) || 0;
+
     return {
       estado: eventos[0].estado,
-      libres: eventos[0].aforo_maximo - (parseInt(filas[0].reservadas) || 0),
+      libres: eventos[0].aforo_maximo - reservadas - enLista + propio,
+      // Para avisar a la lista: libres sin contar las ya guardadas
+      libresParaLista: eventos[0].aforo_maximo - reservadas - avisados,
+      esperando: enLista - avisados,
     };
   }
 
-  static async checkAvailability(eventId, numeroEntradas = 1) {
+  static async checkAvailability(eventId, numeroEntradas = 1, socioId = null) {
     try {
       const event = await this.findById(eventId);
       if (!event) {
         return false;
       }
 
-      const disponibles = event.entradas_disponibles_real || 0;
+      let disponibles = event.entradas_disponibles_real || 0;
+
+      // La plaza guardada al socio avisado de la lista de espera
+      if (socioId) {
+        const avisado = await query(
+          `SELECT id FROM waiting_list
+           WHERE socio_id = ? AND event_id = ? AND estado = 'notificado' LIMIT 1`,
+          [socioId, eventId],
+        );
+        if (avisado.length > 0) disponibles += 1;
+      }
+
       return disponibles >= numeroEntradas;
     } catch (error) {
       logger.error('Error en checkAvailability:', error);

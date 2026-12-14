@@ -6,11 +6,12 @@ import Socio from '../models/Socio.js';
 import User from '../models/User.js';
 import EmailService from './emailService.js';
 import { query } from '../config/database.js';
+import { procesarListaEspera } from './listaEsperaService.js';
 
 /**
  * Tareas programadas (hora de Madrid): recordatorios del día (9:00), agenda
- * mensual (día 1, 8:00), morosidad (0:00), tokens caducados (3:00) y
- * reservas sin pagar (cada 15 min).
+ * mensual (día 1, 8:00), morosidad (0:00), tokens caducados (3:00),
+ * reservas sin pagar (cada 15 min) y lista de espera (cada 5 min).
  */
 class CronService {
   
@@ -23,6 +24,7 @@ class CronService {
     this.scheduleMorosityCheck();
     this.scheduleTokenCleanup();
     this.scheduleExpiredBookingsCleanup();
+    this.scheduleListaEspera();
     
     logger.info('Tareas programadas iniciadas correctamente');
   }
@@ -281,6 +283,18 @@ class CronService {
     });
 
     logger.info('Tarea programada: Limpieza de reservas pendientes de pago (cada 15 min)');
+  }
+
+  /**
+   * Cada 5 min: cierra las listas de eventos ya empezados, quita a los avisados
+   * cuyo plazo terminó y avisa por orden al siguiente por cada plaza libre.
+   */
+  static scheduleListaEspera() {
+    cron.schedule('*/5 * * * *', procesarListaEspera, {
+      timezone: "Europe/Madrid"
+    });
+
+    logger.info('Tarea programada: Lista de espera (cada 5 min)');
   }
 
   // Pausa entre envíos

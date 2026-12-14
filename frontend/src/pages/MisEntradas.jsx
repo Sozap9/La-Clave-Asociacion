@@ -2,6 +2,8 @@ import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   getMyBookings,
+  getMiListaEspera,
+  salirListaEspera,
   cancelBooking,
   retryBookingPayment,
   solicitarReembolso,
@@ -120,6 +122,10 @@ const MisEntradas = () => {
   const [refundError, setRefundError] = useState("");
 
   // Reanudar el pago de una reserva esperando_pago
+  // Listas de espera en las que está el socio
+  const [listaEspera, setListaEspera] = useState([]);
+  const [saliendoListaId, setSaliendoListaId] = useState(null);
+
   const [payingBookingId, setPayingBookingId] = useState(null);
   const [payError, setPayError] = useState("");
 
@@ -191,6 +197,13 @@ const MisEntradas = () => {
       }
 
       const result = await getMyBookings(token);
+
+      try {
+        const resultLista = await getMiListaEspera(token);
+        setListaEspera(resultLista.success ? resultLista.data || [] : []);
+      } catch {
+        setListaEspera([]);
+      }
 
       if (result.success) {
         // Las canceladas no se muestran, salvo las devueltas (en "Todos")
@@ -385,6 +398,36 @@ const MisEntradas = () => {
     }
   };
 
+  const handleSalirListaEspera = async (entrada, e) => {
+    e.stopPropagation();
+    if (!confirm("¿Seguro que quieres salir de la lista de espera? Perderás tu puesto.")) return;
+
+    setSaliendoListaId(entrada.id);
+    setPayError("");
+    try {
+      const token = localStorage.getItem("token");
+      const result = await salirListaEspera(entrada.event_id, token);
+      if (result.success) {
+        setListaEspera((actual) => actual.filter((w) => w.id !== entrada.id));
+      } else {
+        setPayError(result.message || "No se pudo salir de la lista de espera");
+      }
+    } catch {
+      setPayError("Error de conexión. Intenta de nuevo.");
+    } finally {
+      setSaliendoListaId(null);
+    }
+  };
+
+  const formatPlazo = (fecha) =>
+    new Date(fecha).toLocaleString("es-ES", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
   const formatDate = (dateString) => {
     const date = new Date(dateString);
     return date.toLocaleDateString("es-ES", {
@@ -426,6 +469,11 @@ const MisEntradas = () => {
         icon: RotateCcw,
         className: "bg-[#1a1a1a] text-gray-400 border-[#333333]",
       },
+      lista_espera: {
+        text: "Lista de espera",
+        icon: Clock,
+        className: "bg-amber-500/10 text-amber-300 border-amber-500/40",
+      },
     };
 
     const badge = badges[estado] || badges.confirmada;
@@ -452,9 +500,19 @@ const MisEntradas = () => {
     );
   };
 
+  // Se ven en Próximos y en Todos, como una entrada más
+  const listaEsperaVisible =
+    filter === "past"
+      ? []
+      : listaEspera.filter(
+          (w) =>
+            !searchTerm.trim() ||
+            w.evento_titulo.toLowerCase().includes(searchTerm.toLowerCase())
+        );
+
   const counts = {
-    all: bookings.length,
-    upcoming: bookings.filter(
+    all: bookings.length + listaEspera.length,
+    upcoming: listaEspera.length + bookings.filter(
       (b) =>
         (b.estado === "confirmada" ||
           b.estado === "esperando_pago" ||
@@ -555,6 +613,100 @@ const MisEntradas = () => {
 
         {/* Cargando */}
         {loading && <Loader size="lg" />}
+
+        {/* Listas de espera */}
+        {!loading && listaEsperaVisible.length > 0 && (
+          <div className="space-y-4 mb-4">
+            {listaEsperaVisible.map((entrada) => (
+              <div
+                key={`lista-${entrada.id}`}
+                onClick={() => navigate(`/eventos?evento=${entrada.event_id}`)}
+                className="bg-[#0a0a0a] border border-[#262626] rounded-xl overflow-hidden 
+                          hover:border-primary-500/50 transition-all group cursor-pointer"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-stretch">
+                  {/* Imagen */}
+                  <div className="relative sm:w-40 h-48 sm:h-auto flex-shrink-0 bg-[#1a1a1a] self-stretch">
+                    {entrada.imagen_cartel_url ? (
+                      <img
+                        src={`${import.meta.env.VITE_BASE_URL}${entrada.imagen_cartel_url}`}
+                        alt={entrada.evento_titulo}
+                        className="absolute inset-0 w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="absolute inset-0 flex items-center justify-center">
+                        <Ticket className="text-gray-600" size={32} />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Información */}
+                  <div className="flex-1 p-5 flex flex-col justify-between">
+                    <div className="flex items-start justify-between gap-4 mb-3">
+                      <div className="flex-1">
+                        <h3
+                          className="text-xl font-light text-white mb-2 uppercase tracking-wide 
+                                      group-hover:text-primary-300 transition-colors"
+                        >
+                          {entrada.evento_titulo}
+                        </h3>
+
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-400">
+                          <div className="flex items-center gap-1.5">
+                            <Calendar className="text-primary-300" size={14} />
+                            <span>{formatDate(entrada.fecha_evento)}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <Clock className="text-primary-300" size={14} />
+                            <span>{formatTime(entrada.hora_evento)}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <MapPin className="text-primary-300" size={14} />
+                            <span>{entrada.ubicacion}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex-shrink-0">
+                        {getStatusBadge("lista_espera")}
+                      </div>
+                    </div>
+
+                    <p className="mb-3 text-sm text-amber-300">
+                      {entrada.estado === "notificado" && entrada.reservada_hasta
+                        ? `Lista de espera · te guardamos la plaza hasta el ${formatPlazo(entrada.reservada_hasta)}`
+                        : `Lista de espera · puesto ${entrada.puesto}`}
+                    </p>
+
+                    <div className="flex gap-2">
+                      {entrada.estado === "notificado" && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            navigate(`/eventos?evento=${entrada.event_id}`);
+                          }}
+                          className="btn btn-primary text-sm px-4 py-2 flex items-center gap-2"
+                        >
+                          <Ticket size={16} />
+                          Comprar entrada
+                        </button>
+                      )}
+
+                      <button
+                        onClick={(e) => handleSalirListaEspera(entrada, e)}
+                        disabled={saliendoListaId === entrada.id}
+                        className="btn btn-outline text-sm px-4 py-2 flex items-center gap-2 disabled:opacity-60"
+                      >
+                        <XCircle size={16} />
+                        {saliendoListaId === entrada.id ? "Procesando..." : "Salir de la lista"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Entradas */}
         {!loading && filteredBookings.length > 0 && (
@@ -710,7 +862,7 @@ const MisEntradas = () => {
         />
 
         {/* Sin resultados */}
-        {!loading && filteredBookings.length === 0 && !error && (
+        {!loading && filteredBookings.length === 0 && listaEsperaVisible.length === 0 && !error && (
           <EmptyState
             icon={Ticket}
             title={emptyTitle}
